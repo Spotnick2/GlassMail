@@ -370,6 +370,16 @@ for _, c in ipairs({
     button._scripts.OnUpdate(button, 0.5)
     check(button:IsEnabled(), "  and on again when it goes")
 end
+-- PR #83's review: an event's read between two rechecks. A key typed, an
+-- event reads it (off), the key erased before the next recheck: the recheck
+-- compares with what that read saw, not with its own last look.
+button._scripts.OnUpdate(button, 0.5)   -- the recheck sees an empty draft
+SendMailSubjectEditBox:SetText("h")
+WoW.fire("ITEM_DATA_LOAD_RESULT", 4242, true)
+check(not button:IsEnabled(), "an event reads the typed subject: off")
+SendMailSubjectEditBox:SetText("")
+button._scripts.OnUpdate(button, 0.5)
+check(button:IsEnabled(), "  erased before the next recheck: it reads again, on")
 Bank.For = bankFor
 close()
 

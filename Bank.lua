@@ -172,9 +172,12 @@ end
 
 -- Only while the button can be seen (#82): its events (item data loads, the
 -- cursor, the bags) fire all session long, and each state reads every
--- character and the bags. Its OnShow catches up.
+-- character and the bags. Its OnShow catches up. Each read keeps the draft's
+-- boxes as it saw them, for the OnUpdate's recheck to compare with.
+local seenBoxes = {}
 local function refresh()
     if not (button and button:IsVisible()) then return end
+    seenBoxes[1], seenBoxes[2], seenBoxes[3], seenBoxes[4] = draftBoxes()
     local mode = BankUI.State()
     local on = mode == "fill" or mode == "prepare"
     button:SetEnabled(on)
@@ -683,19 +686,23 @@ function BankUI.Start()
     button:SetScript("OnShow", safely("bank show", refresh))
     -- The draft's text and money boxes change without an event: a light
     -- recheck while the Send tab shows (the button's OnUpdate runs only then),
-    -- which reads the state only when a box changed (#82: a state read is
-    -- about 57 KB, twice a second was 7 MB a minute).
-    local since, last = 0, {}
+    -- which reads the state only when a box changed since the last read,
+    -- whatever made it (#82: a state read is about 57 KB, twice a second was
+    -- 7 MB a minute).
+    local since = 0
     button:SetScript("OnUpdate", function(_, elapsed)
         since = since + elapsed
         if since < 0.5 then return end
         since = 0
         local s, b, c, d = draftBoxes()
-        if s ~= last[1] or b ~= last[2] or c ~= last[3] or d ~= last[4] then
-            last[1], last[2], last[3], last[4] = s, b, c, d
-            refresh()
-        end
+        if s ~= seenBoxes[1] or b ~= seenBoxes[2] or c ~= seenBoxes[3] or d ~= seenBoxes[4] then refresh() end
     end)
+    -- AltStable's list can change while the Send tab shows (a sync filling in
+    -- the bank's ruleset): no event of ours says so.
+    Registry.OnAltStableChange(safely("bank characters", function()
+        refresh()
+        BankUI.RefreshPage()
+    end))
     BankUI.button = button
     refresh()
 end
