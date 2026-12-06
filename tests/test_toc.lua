@@ -1,4 +1,4 @@
--- The manifest, the pinned build and the embedded material.
+-- The manifest and the embedded material.
 dofile("tests/wow_stubs.lua")
 dofile("tests/harness.lua")
 
@@ -18,9 +18,8 @@ eq(tocLines()[1], LIBGLASS_XML, "LibGlass-1.0 loads first")
 eq(tocFiles()[1], "Compat.lua", "Compat is the first of our own files")
 eq(tocFiles()[#tocFiles()], "GlassMail.lua", "the bootstrap loads last")
 
--- Two places that must agree, never derived from each other (porting guide section 0).
 loadAddon()
-eq(GlassMail.MEASURED_ON_BUILD, "1.60.1.71037", "MEASURED_ON_BUILD")
+eq(GlassMail.MEASURED_ON_BUILD, nil, "no measured build (#79)")
 
 -- Every texture the material names ships with the library.
 local root = libGlassRoot()

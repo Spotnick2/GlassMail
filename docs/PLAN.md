@@ -1662,7 +1662,8 @@ Stanzilla/WoWUIBugs#903.
 **Temporary: the item half goes when Blizzard fixes it (#61).** Once a client build puts the fill
 back outside the COD check (`wow-ui-source`, `SendMailFrame_Update`), or #903 is closed as fixed,
 remove `itemTitle` and its tests; the gold half stays. Until then both coexist (a subject Blizzard
-wrote isn't ours). Check on every new build. The owner also asked for the gold in the subject (Postal's "Wire", "Out for now"
+wrote isn't ours). Check it when a build's API diff touches `SendMailFrame_Update`'s names or
+`C_Mail.IsCODEnabled`, at an Interface bump, and when #903 changes (#79: a new build is a diff). The owner also asked for the gold in the subject (Postal's "Wire", "Out for now"
 until now).
 
 **The rule.** Glass Mail fills the subject the way Blizzard does, from one more source:

@@ -198,7 +198,7 @@ local function helpLines()
             .. (GM.db.bankNotice and "on" or "off") .. ")",
         "/gmail options - open the options page",
         "/gmail failures - what failed to build or register",
-        "/gmail version - client build vs the measured one",
+        "/gmail version - Glass Mail's version and the client build",
     }
 end
 GM.HelpLines = helpLines
@@ -273,8 +273,7 @@ local function slash(msg)
     elseif cmd == "failures" then
         failures()
     elseif cmd == "version" then
-        say("version " .. GM.VersionText() .. ", client " .. API.ClientBuild()
-            .. ", measured on " .. GM.MEASURED_ON_BUILD)
+        say("version " .. GM.VersionText() .. ", client " .. API.ClientBuild())
     else
         for _, line in ipairs(helpLines()) do say(line) end
     end
@@ -326,12 +325,6 @@ boot:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_ENTERING_WORLD" then
         -- The class colour can be read by now (a class tint painted its built one).
         start("skin retry", GM.Skin.Retry)
-        -- arg1 = isInitialLogin. The build warning asks the developer to
-        -- re-measure; a player can't act on it, and /reload never repeats it.
-        if arg1 and GM.IsDev() and API.ClientBuild() ~= GM.MEASURED_ON_BUILD then
-            say("client build " .. API.ClientBuild() .. " differs from the one this addon was measured on ("
-                .. GM.MEASURED_ON_BUILD .. "). Things may misbehave until it is re-checked.")
-        end
     end
 end)
 API.RegisterEvents(boot, { "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD" })
