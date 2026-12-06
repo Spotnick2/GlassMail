@@ -134,7 +134,7 @@ Lua errors are hidden by default on this client. If something seems broken, type
 
 - Tests: `pwsh tests/run.ps1` (Lua 5.1, needs LibGlass and LibMailbox checkouts at `..\LibGlass` and
   `..\LibMailbox`, or `$env:LIBGLASS` / `$env:LIBMAILBOX`).
-- Deploy a dev copy: `pwsh Tools/deploy.ps1 -Probe`.
+- Deploy a dev copy: `pwsh Tools/deploy.ps1 -Probe`. It deploys LibGlass and LibMailbox at their `.pkgmeta` pins; `-SiblingLibs` takes the checkouts at `..\LibGlass` and `..\LibMailbox` instead.
 - [CLAUDE.md](CLAUDE.md) has the conventions, [docs/PLAN.md](docs/PLAN.md) the milestones, and
   [docs/FOREVER-PROBE.md](docs/FOREVER-PROBE.md) what was measured on the live client.
 

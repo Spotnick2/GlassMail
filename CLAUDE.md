@@ -341,10 +341,16 @@ pwsh tests\run.ps1                                                   # luac -p o
 pwsh tests\run.ps1 -KitDev                                           # the same against the ..\WowTestKit working copy
 & 'C:\Program Files (x86)\Lua\5.1\lua.exe' tests\test_boot.lua      # one test, from the repo root (once run.ps1 has fetched the kit)
 pwsh Tools\deploy.ps1 -Probe                                         # copy the addon (+ MailProbe) into AddOns
+pwsh Tools\deploy.ps1 -SiblingLibs                                   # the same with ..\LibGlass and ..\LibMailbox, for local library work
 ```
 
-- Default AddOns path: `C:\Program Files (x86)\World of Warcraft\_classic_beta_\Interface\AddOns`
+- Default AddOns path: `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns`
   (`-AddOnsPath` to change).
+- The deploy takes LibGlass and LibMailbox at their `.pkgmeta` pins (clean cached copies from
+  `References\Tools\Use-LibAt.ps1`), never the sibling checkouts, and stops if a pin can't be
+  resolved; an `$env:LIBGLASS` / `$env:LIBMAILBOX` set on purpose wins (`Use-LibAt.ps1 -Lib
+  LibGlass -PR <n> -Deploy`). MailProbe goes through ForeverProbe's `deploy.ps1 -Module`, which
+  checks it, stamps its TOC (`## X-FP-Commit`) and lints its globals.
 - In game: `/console scriptErrors 1` first, then `/reload`. A `/reload` loads everything a deploy
   brings: a brand-new addon folder, new files, new textures and TOC changes (measured 2026-11-16,
   GuildSpy #97; porting guide §5). A full client exit only for a persistence test, or when a

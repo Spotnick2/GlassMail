@@ -1,7 +1,7 @@
 # MailProbe results
 
 Measured on the live client with `Tools/MailProbe`, a ForeverProbe module since session 6
-(`pwsh Tools/deploy.ps1 -Probe`, then `/fp mail` for the commands and `/fp steps` for the
+(`pwsh Tools/deploy.ps1 -Probe`, through ForeverProbe's `deploy.ps1 -Module`, which stamps the copy's TOC with `## X-FP-Commit`; then `/fp mail` for the commands and `/fp steps` for the
 procedures; sessions 1-5 used its old `/mailprobe` command). Item numbers match the probe
 checklist in [PLAN.md](PLAN.md). The probe keeps its log in `MailProbeDB.log`
 (`WTF\Account\<account>\SavedVariables\MailProbe.lua`), written on `/reload`.
