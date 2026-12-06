@@ -26,7 +26,7 @@ recall" in docs/PLAN.md, #51), released in v0.3.0; then N1, the bank character (
 character", probe sessions 7 and 7b, #53), released in v1.0.0. **M4 done**; next is the
 "Later" list. S2 (#59, the subject fill, after client 70959 broke Blizzard's) and LibGlass r13
 are released in v1.1.0; the ruleset from the game's rules, after the 2026-11-20 hotfix hid the
-realm (#74), in v1.1.1.
+realm (#74), in v1.1.1; the bank button's memory churn (#82, up to 70 MB of garbage), in v1.1.2.
 Some probe items are still open; FOREVER-PROBE.md's "Still open" table says which
 milestone measures each one, before the feature that depends on it ships.
 
@@ -390,7 +390,7 @@ Same as GlassChat's CLAUDE.md, "Workflow and releasing":
   `docs/FEATURES.md` and the porting guide. Verify its claims; push back on complexity.
 - **Code reviews are manual** (by the owner) unless the owner asks for one.
 - **A release tag (`vX.Y.Z`) updates both READMEs in its prep PR** (RELEASING.md §3): `README.md`
-  and the untracked `README.curseforge.md` describe that release, and the PR body says that
+  and `README.curseforge.md` (tracked since v1.1.2; a presentation page, not the manual: RELEASING.md §1) describe that release, and the PR body says that
   `README.curseforge.md` changed (the owner pastes it into CurseForge and Wago afterwards).
 - **A tag publishes three times** (`C:\Projects\WoW\References\Docs\RELEASING.md`):
   - CurseForge (project `1743548`) builds its own file from the tag webhook through `.pkgmeta`;
