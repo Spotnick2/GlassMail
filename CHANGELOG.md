@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## v1.1.2
 
 - **Far less memory.** With a bank character set, Glass Mail rechecked its bank button every time
   an item loaded, an item locked or the cursor changed, even far from a mailbox. Each check read
-  all your characters and your bags. That made up to tens of megabytes of garbage a few minutes,
+  all your characters and your bags. That made up to tens of megabytes of garbage every few minutes,
   so Glass Mail could show as the addon using the most memory. It now checks only while you're on
   the Send tab, and only when something changed.
 
