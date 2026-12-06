@@ -1,4 +1,4 @@
--- Bootstrap: saved settings, the login build warning, /gmail and the options page.
+-- Bootstrap: saved settings, /gmail and the options page.
 dofile("tests/wow_stubs.lua")
 dofile("tests/harness.lua")
 
@@ -8,7 +8,7 @@ local GM = loadAddon()
 eq(type(GlassMailDB), "table", "missing saved variables become a table")
 eq(GM.db, GlassMailDB, "the addon keeps the saved table")
 eq(type(GlassMailCharDB), "table", "missing per-character saved variables become a table")
-check(not chatHas("differs from"), "no build warning on the measured build")
+check(not chatHas("differs from"), "no build line at login")
 
 -- Only what the player set is saved; the rest follows the shipped defaults.
 eq(rawget(GlassMailDB, "skin"), nil, "an untouched setting isn't saved")
@@ -43,7 +43,8 @@ local lines = newChat()
 check(lines[1] and lines[1]:find("no failures"), "/gmail failures reports none")
 SlashCmdList.GLASSMAIL("version")
 lines = newChat()
-check(lines[1] and lines[1]:find("1.60.1.71037", 1, true), "/gmail version names the measured build")
+check(lines[1] and lines[1]:find("client 1.60.1.71037", 1, true), "/gmail version names the client build")
+check(lines[1] and not lines[1]:find("measured", 1, true), "  and no measured build (#79)")
 check(lines[1] and lines[1]:find("version dev", 1, true), "a deployed copy reports dev")
 SlashCmdList.GLASSMAIL("skin smoked")
 eq(GM.db.skin, "smoked", "/gmail skin smoked")
@@ -60,22 +61,14 @@ lines = newChat()
 check(lines[1] and lines[1]:find("demo: boom", 1, true), "/gmail failures lists recorded failures")
 GM.failures.demo = nil
 
--- The build warning: at a real login on another build, in a dev build only.
--- Never on /reload.
+-- No build is announced (#79: a new build is a diff, checked centrally): a dev
+-- copy logging in on another build prints nothing about it.
 local realBuild = GetBuildInfo
 GetBuildInfo = function() return "1.60.1", "99999", "Oct 9 2026", 16001 end
-local function warned()
-    for _, l in ipairs(newChat()) do if l:find("differs from") then return true end end
-    return false
-end
 newChat()
 WoW.fire("PLAYER_ENTERING_WORLD", true, false)
-check(warned(), "a dev build warns at login on another build")
-WoW.fire("PLAYER_ENTERING_WORLD", false, true)
-check(not warned(), "never on /reload")
+eq(#newChat(), 0, "a dev copy logging in on another build prints nothing")
 WoW.addonVersion = "1.2.0"
-WoW.fire("PLAYER_ENTERING_WORLD", true, false)
-check(not warned(), "a release never warns")
 eq(GM.VersionText(), "1.2.0", "a release shows its version")
 WoW.addonVersion = "dev"
 GetBuildInfo = realBuild

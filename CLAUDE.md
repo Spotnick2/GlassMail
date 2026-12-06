@@ -64,8 +64,8 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
 - **`Compat.lua`**: `GlassMail.API`, the only route to client APIs that moved or may be absent:
   `IsSecret`, `RegisterEvents` (reports failures), `NoteCombat` / `InCombat` (`InCombatLockdown()` is
   still false inside the `PLAYER_REGEN_DISABLED` handler), `Fail(key, err)` (the **one** failure recorder,
-  read by `/gmail failures`), `PlayerFullName`, `AddOnVersion`, `SafeFrame`, `Button`;
-  `MEASURED_ON_BUILD`; `Debug` (the in-game checks' line, `/gmail debug on`, this session only). A
+  read by `/gmail failures`), `PlayerFullName`, `AddOnVersion`, `ClientBuild`, `SafeFrame`,
+  `Button`; `Debug` (the in-game checks' line, `/gmail debug on`, this session only). A
   subset of GlassChat's; lift more from there.
 - **`Glass.lua`**: this addon's instance of the LibGlass material, built once at our
   `ADDON_LOADED` (`GM.BuildGlass`, from `Suite.Start`): Glass UI's preset while following, else

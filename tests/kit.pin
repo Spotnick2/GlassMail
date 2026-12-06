@@ -1,5 +1,6 @@
 # WowTestKit for these tests: the commit, and the client build to test against.
-# build: Compat.lua's MEASURED_ON_BUILD.
+# build: the kit data (API lists) the tests run against; it moves only when a
+# test needs that build's data, or at an Interface bump.
 sha=79981818357a0a8d237084f49a8c13c860e2fe3f
 build=71037
 api=2
