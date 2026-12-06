@@ -134,8 +134,18 @@ function Deploy-Probe {
         Write-Error "ForeverProbe checkout not found at $ForeverProbe (clone github.com/Spotnick2/ForeverProbe there, or set `$env:FOREVERPROBE)"
         exit 1
     }
-    & pwsh -NoProfile -File (Join-Path $ForeverProbe "Tools\deploy.ps1") -AddOnsPath $AddOnsPath `
-        -Module (Join-Path $RepoRoot "Tools\MailProbe")
+    # An older ForeverProbe (before 63430bd, ForeverProbe#47) has no -Module:
+    # PowerShell would take the unknown argument silently, deploy the host
+    # alone and leave MailProbe missing or stale (Codex on #84).
+    $fpDeploy = Join-Path $ForeverProbe "Tools\deploy.ps1"
+    $fpParams = $null
+    try { $fpParams = (Get-Command -Name $fpDeploy -ErrorAction Stop).Parameters } catch { }
+    if (-not $fpParams -or -not $fpParams.ContainsKey("Module")) {
+        Write-Error ("ForeverProbe at $ForeverProbe has no deploy.ps1 -Module: pull it (git -C `"$ForeverProbe`" " +
+            "pull) or point `$env:FOREVERPROBE at a current checkout. Nothing was deployed for the probe.")
+        exit 1
+    }
+    & pwsh -NoProfile -File $fpDeploy -AddOnsPath $AddOnsPath -Module (Join-Path $RepoRoot "Tools\MailProbe")
     # Its checks refuse before copying anything, but a copy that fails (an
     # unwritable folder) exits the same way after the host, or part of the
     # module, was written: this script can't tell which.
