@@ -7,6 +7,8 @@
   all your characters and your bags. That made up to tens of megabytes of garbage every few minutes,
   so Glass Mail could show as the addon using the most memory. It now checks only while you're on
   the Send tab, and only when something changed.
+- `/gmail version` gives Glass Mail's version and the client build, and no longer the build it
+  was last checked on.
 
 ## v1.1.1
 
