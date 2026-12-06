@@ -1,5 +1,5 @@
 # WowTestKit for these tests: the commit, and the client build to test against.
 # build: Compat.lua's MEASURED_ON_BUILD.
-sha=a9b2ee01084b9a8e05c11a72edb59a1245e428bc
+sha=79981818357a0a8d237084f49a8c13c860e2fe3f
 build=71037
 api=2
