@@ -22,16 +22,16 @@ Every row's tooltip lists its attachments and the full subject. Each row also ge
 
 The Glass Mail window keeps **Sent**, **Inbox** and **Trash** records you can search by name, character, subject or item, from anywhere:
 - **Sent**: everything you send or return with Glass Mail installed: to whom, from which character, when and what it carried.
-- **Inbox**: each of your characters' mailboxes as you last saw them: what holds items or gold, and when the first mail expires.
+- **Inbox**: the mailboxes of your characters on this WoW account, as you last saw them: what holds items or gold, and when the first mail expires.
 - **Trash**: mail you deleted, kept as a record until it would have expired.
 
-**Sent it to the wrong alt?** Mark a mail of items or gold to one of your characters "recall". When that character next opens a mailbox, the mail is highlighted, and when Glass Mail can tell which one it is, a Return button sends it back in one click.
+**Sent it to the wrong alt?** Mark "recall" on a mail of items or gold to one of your characters on this WoW account that has logged in with Glass Mail. When that character next opens a mailbox, the mail is highlighted, and when Glass Mail can tell which one it is, a Return button sends it back in one click.
 
 ## Sending, made quicker
 
 - **Your alts are in the address book**: the characters that can receive mail from the one you're on, recent recipients, friends and guildmates, each in their class colour. With **AltStable**, your characters on your other WoW accounts too.
 - **The subject writes itself**: attach an item and an empty subject becomes "Linen Cloth (5)"; send only gold and it reads the amount. A subject you type is never changed.
-- **A bank character**: say what goes to your bank alt and how many to keep. At the mailbox, one click fills the mail with what's ready. You check it and press Send: Glass Mail never sends anything itself.
+- **A bank character**: say what goes to your bank alt and how many to keep. At the mailbox, the bank button fills the mail with what's ready; when a stack must be split to keep exactly that many, a first click prepares it and a second fills the mail. You check it and press Send: Glass Mail never sends anything itself.
 
 ![Writing a letter in glass: dark stationery, light text](https://media.forgecdn.net/attachments/2050/784/send-png.png)
 
@@ -43,7 +43,7 @@ Nothing piles up: names you stop mailing, alts you stop playing and old records 
 
 ## New in v1.1.2
 
-**Far less memory.** With a bank character set, Glass Mail used to recheck its bank button on every item load, item lock and cursor change, even far from a mailbox, which could make it look like the addon using the most memory. It now checks only while you're on the Send tab, and only when something changed.
+**Far less memory.** With a bank character set, Glass Mail used to recheck its bank button on every item load, item lock and cursor change, even far from a mailbox, which could make it look like the addon using the most memory. It now checks only while you're on the Send tab, and its regular recheck there runs only when the draft changed.
 
 ## Getting started
 

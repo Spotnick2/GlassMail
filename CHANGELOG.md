@@ -6,7 +6,7 @@
   an item loaded, an item locked or the cursor changed, even far from a mailbox. Each check read
   all your characters and your bags. That made up to tens of megabytes of garbage every few minutes,
   so Glass Mail could show as the addon using the most memory. It now checks only while you're on
-  the Send tab, and only when something changed.
+  the Send tab, and its regular recheck there runs only when the draft changed.
 - `/gmail version` gives Glass Mail's version and the client build, and no longer the build it
   was last checked on.
 
