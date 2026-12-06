@@ -321,6 +321,42 @@ Send then sent the mail normally, with nothing blocked.
 - `isBound` again agreed with `C_Item.IsBound` on all 30 items, among them a bound Enchanting item
   (7.12), so a category rule meets bound items too.
 
+## Session 8 findings (2026-12-06, build 71309, #82: Glass Mail's memory)
+
+`/fp steps mail memory`, on one of the owner's Horde characters (not the bank), with 87 addons
+loaded. Each reading is `UpdateAddOnMemoryUsage()` then `GetAddOnMemoryUsage`, as is and after
+`collectgarbage("collect")`; a sampler logged it every 10 s, with how often the events fired that
+the bank button refreshed on.
+
+**Before: v1.1.1 (run #921).**
+- **Away from the mailbox, Glass Mail grew 8.8 MB a minute and held 0.9 MB**: 893 KB after the
+  `/reload` collected, 27 MB 3 minutes later (44 MB at its peak, 110 s in), 925 KB after a full
+  collection. It was churn, nothing retained: the 70 MB seen in Glass Panel was garbage not yet
+  collected.
+- **The cause: Bank.lua's button refreshed on every one of its events, everywhere.** In those 3
+  minutes `ITEM_DATA_LOAD_RESULT` fired 1015 times, `ITEM_LOCK_CHANGED` 540, `CURSOR_CHANGED` 124,
+  `BAG_UPDATE_DELAYED` 14 (`MAIL_SEND_INFO_UPDATE` 0). One `BankUI.State()` (bank set, nothing to
+  send) allocated **57 KB** under Glass Mail and 13 KB under AltStable (`GetCharacters`' copies),
+  in 0.89 ms. 1693 events x 57 KB = 96 MB, the growth seen.
+- **At the mailbox, about 7 MB a minute on the Send tab**: the button's 0.5 s recheck read the
+  whole state each time (2 x 57 KB a second). 12 MB in the 70 s visit; 929 KB held after.
+- Memory is charged to the addon whose code allocates: AltStable's copies count under AltStable,
+  even when Glass Mail calls `GetCharacters`.
+
+**The fix (#82):** the button refreshes only while it is visible, and once on its `OnShow`; its
+recheck reads the state only when a box of the draft (subject, letter, money, C.O.D.) changed.
+
+**After: the fix's dev build (run #924).**
+- **Away from the mailbox, Glass Mail stayed at 929 KB** (10 KB a minute; the check passed)
+  through 1903 `ITEM_DATA_LOAD_RESULT`, 14 `CURSOR_CHANGED` and 1 `BAG_UPDATE_DELAYED`.
+- **At the mailbox, about 0.7 MB for the whole visit** (inbox, then the Send tab for 30 s), against
+  12 MB before. The run's 2 MB figure includes the probe's own 20 state reads (1.1 MB, its step 5).
+  932 KB held after.
+- One state read still costs 57 KB (unchanged); it now runs only on the Send tab, when something
+  changed.
+- AltStable's own figure swung between 3 and 35 MB in the same minutes with nothing of ours calling
+  it: its own churn, AltStable's business.
+
 ## Still open, and when it gets measured
 
 M0 and session 5 measured what M1 depends on, session 6 what M2 does. These items stay open; each feature that needs one

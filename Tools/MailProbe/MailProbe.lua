@@ -1819,5 +1819,176 @@ Probe:Steps("bank", {
     { text = "Type /reload to save the results.", reload = true },
 })
 
+--------------------------------------------------------------------------------
+-- #82: Glass Mail's memory. GetAddOnMemoryUsage counts garbage until the
+-- collector frees it, so a reading is taken as is, then after a full
+-- collection. A sampler logs it every 10 s ("M" lines), with how often the
+-- events fired that Bank.lua's button refreshed on before #82 (each refresh
+-- read every character and the bags, even away from the mailbox).
+--------------------------------------------------------------------------------
+
+local MEM_ADDONS = { "GlassMail", "AltStable" }
+local MEM_EVENTS = { "ITEM_DATA_LOAD_RESULT", "CURSOR_CHANGED", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED",
+    "MAIL_SEND_INFO_UPDATE" }
+local MEM_EVERY, MEM_IDLE, MEM_CAP, MEM_CALLS = 10, 180, 1200, 20
+local MEM_GROWTH_MAX, MEM_HELD_MAX = 100, 10240   -- KB a minute away from the mailbox; KB held after a collection
+
+local mem = { counts = {} }
+local memEvents = CreateFrame("Frame")
+memEvents:SetScript("OnEvent", function(_, event) mem.counts[event] = (mem.counts[event] or 0) + 1 end)
+
+-- Each addon's KB and the whole Lua heap's, now; nil for what can't be read.
+local function memRead()
+    local update, usage = global("UpdateAddOnMemoryUsage"), global("GetAddOnMemoryUsage")
+    if type(update) ~= "function" or type(usage) ~= "function" then error("no addon memory API") end
+    update()
+    local r = { at = GetTime(), total = plain(collectgarbage("count")) }
+    for _, name in ipairs(MEM_ADDONS) do
+        local ok, v = pcall(usage, name)
+        r[name] = ok and type(plain(v)) == "number" and v or nil
+    end
+    return r
+end
+
+local function kb(v) return type(v) == "number" and string.format("%.0f KB", v) or "?" end
+local function memLine(label, r)
+    local parts = {}
+    for _, name in ipairs(MEM_ADDONS) do parts[#parts + 1] = name .. " " .. kb(r[name]) end
+    return "M " .. label .. ": " .. table.concat(parts, ", ") .. "; all Lua " .. kb(r.total)
+end
+
+-- Read, collect, read again: what was garbage, and what is held.
+local function memCollect(label)
+    local before = memRead()
+    collectgarbage("collect")
+    local after = memRead()
+    say(memLine(label .. ", as is", before))
+    say(memLine(label .. ", after a full collection", after))
+    return before, after
+end
+
+local function eventCounts()
+    local parts, sum = {}, 0
+    for _, e in ipairs(MEM_EVENTS) do
+        local n = mem.counts[e] or 0
+        parts[#parts + 1] = e .. "=" .. n
+        sum = sum + n
+    end
+    return table.concat(parts, " "), sum
+end
+
+local function memStop()
+    if mem.ticker then mem.ticker:Cancel(); mem.ticker = nil end
+    memEvents:UnregisterAllEvents()
+end
+
+-- The sampler: every 10 s, for 20 minutes at most.
+local function memStart()
+    memStop()
+    mem.counts, mem.t0 = {}, GetTime()
+    Probe:RegisterEvents(memEvents, MEM_EVENTS)
+    mem.ticker = C_Timer.NewTicker(MEM_EVERY, function()
+        local t = GetTime() - mem.t0
+        if t > MEM_CAP then return memStop() end
+        local ok, r = pcall(memRead)
+        if ok then say(memLine(string.format("t+%ds", t), r) .. "; events " .. (eventCounts())) end
+    end)
+end
+
+-- Every step's way off: Stop (or another procedure) ends the sampler.
+local function memLeave(outcome) if outcome == "stopped" then memStop() end end
+
+local function growth(from, to)   -- GlassMail's KB a minute between two readings
+    local a, b = from and from.GlassMail, to and to.GlassMail
+    local mins = from and to and (to.at - from.at) / 60
+    if not (a and b and mins and mins > 0) then return nil end
+    return (b - a) / mins
+end
+
+-- What one BankUI.State() allocates: before #82, every event above ran it.
+local function memBankCost()
+    local GM = global("GlassMail")
+    local state = type(GM) == "table" and type(GM.BankUI) == "table" and GM.BankUI.State
+    if type(state) ~= "function" then error("Glass Mail's BankUI.State isn't loaded") end
+    collectgarbage("collect")
+    local stopped = pcall(collectgarbage, "stop")   -- nothing freed mid-measure, when the client allows it
+    local a, b, ms, mode, why
+    local ok, err = pcall(function()
+        a = memRead()
+        local t0 = debugprofilestop()
+        for _ = 1, MEM_CALLS do mode, why = state() end
+        ms = (debugprofilestop() - t0) / MEM_CALLS
+        b = memRead()
+    end)
+    if stopped then pcall(collectgarbage, "restart") end
+    if not ok then error(err, 0) end
+    local per = {}
+    for _, name in ipairs(MEM_ADDONS) do
+        per[name] = a[name] and b[name] and (b[name] - a[name]) / MEM_CALLS or nil
+    end
+    mem.cost = per
+    -- The 3 minutes away when measured (the procedure), else the sampler's count so far.
+    local events = mem.idle and mem.idle.events or select(2, eventCounts())
+    local line = string.format("M one BankUI.State(): GlassMail %s, AltStable %s, %.2f ms (mode %s: %s; collector "
+        .. "stopped: %s). Times the %d events counted: GlassMail %s", kb(per.GlassMail), kb(per.AltStable), ms,
+        tostring(mode), tostring(why), tostring(stopped), events, kb(per.GlassMail and per.GlassMail * events))
+    say(line)
+    return line
+end
+
+Probe:Steps("memory", {
+    title = "#82: Glass Mail's memory",
+    { text = "Type /reload first, so the readings start fresh.", reload = true },
+    { text = "Reading Glass Mail's memory: as is, then after a full collection (the game may hitch).",
+        auto = true, leave = memLeave, run = function()
+            mem.start = select(2, memCollect("after the /reload"))
+            mem.idleFrom = mem.start
+            memStart()
+            return memLine("held", mem.start)
+        end },
+    { text = "Play AWAY from a mailbox for 3 minutes: loot, move items in your bags, hover items and NPCs, "
+        .. "browse the Auction House if you like. The step ends by itself.",
+        timeout = MEM_IDLE + 120, leave = memLeave, wait = function()
+            if not mem.idleFrom then return false, "press Back, then Run" end
+            local left = MEM_IDLE - (GetTime() - mem.idleFrom.at)
+            if left <= 0 then return true end
+            return false, string.format("%d s left", left)
+        end },
+    { text = "Reading again, then a full collection.", auto = true, leave = memLeave, run = function()
+            local before, after = memCollect("after 3 minutes away")
+            mem.idle = { before = before, after = after, rate = growth(mem.idleFrom, before) }
+            mem.visitFrom = after
+            local list, events = eventCounts()
+            mem.idle.events = events
+            return string.format("GlassMail grew %s a minute; held %s; events %s",
+                kb(mem.idle.rate), kb(after.GlassMail), list)
+        end,
+        check = function()
+            local i = mem.idle
+            if not (i and i.rate and i.after.GlassMail) then return false, "not measured" end
+            return i.rate <= MEM_GROWTH_MAX and i.after.GlassMail <= MEM_HELD_MAX,
+                "growth " .. kb(i.rate) .. "/min (at most " .. MEM_GROWTH_MAX .. "), held " .. kb(i.after.GlassMail)
+        end },
+    { text = "On a character whose faction has a bank set (not the bank itself): measure what one bank state read "
+        .. "costs.", button = "Measure", leave = memLeave, run = memBankCost },
+    { text = "Go to a mailbox and open it.", event = "MAIL_SHOW", leave = memLeave },
+    { text = "Look through the inbox, then open Send Mail and stay on it for about 30 seconds. Then close the "
+        .. "mailbox. The step ends when it closes.", timeout = 600, leave = memLeave, wait = function()
+            local f = global("MailFrame")
+            if f and f:IsShown() then return false, "the mailbox is open" end
+            return true
+        end },
+    { text = "Reading after the visit, then a full collection.", auto = true, leave = function() memStop() end,
+        run = function()
+            local before, after = memCollect("after the mailbox")
+            mem.visit = { before = before, after = after }
+            local from = mem.visitFrom and mem.visitFrom.GlassMail
+            return string.format("GlassMail %s more than before the visit, %s held after the collection",
+                kb(from and before.GlassMail and before.GlassMail - from), kb(after.GlassMail))
+        end },
+    { text = "Type /reload to save the results.", reload = true },
+})
+
 NS._test = { Probe = Probe, landed7 = landed, delayed7 = function() return delayed7 end,
-    closeStopped7 = closeStopped }   -- the test seam, never on _G
+    closeStopped7 = closeStopped, mem = mem, memRead = memRead, memBankCost = memBankCost, memStart = memStart,
+    memStop = memStop, growth = growth }   -- the test seam, never on _G
