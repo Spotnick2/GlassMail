@@ -103,6 +103,24 @@ end
 
 local OWN = { self = true, ["own-account"] = true }
 
+-- fn() after AltStable's characters change, or whose they are (a scan, a sync
+-- filling in a ruleset): its CharactersChanged and ProvenanceChanged, once a
+-- burst, on the next frame. False when AltStable isn't the one we read.
+-- Our own list changes only at a login and a tick.
+function Registry.OnAltStableChange(fn)
+    local A = altStable()
+    if not A or type(A.RegisterCallback) ~= "function" then return false end
+    local all = true
+    for _, event in ipairs({ "CharactersChanged", "ProvenanceChanged" }) do
+        local ok, err = pcall(A.RegisterCallback, event, fn)
+        if not ok then
+            all = false
+            API.Fail("altstable callback", err)
+        end
+    end
+    return all
+end
+
 -- Every own character known, as fresh copies: { guid, name, realm, ruleset,
 -- faction, hidden, current, provenance }. AltStable's proven own characters
 -- when it is loaded, else ours. Nothing from AltStable is saved.

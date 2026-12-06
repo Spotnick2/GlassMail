@@ -103,6 +103,28 @@ local function draftEmpty()
     return true
 end
 
+-- The draft's boxes (subject, letter, money, C.O.D.) as values to compare,
+-- built from nothing new; an unreadable one is UNREADABLE. The rest of the
+-- state follows events.
+local UNREADABLE = {}
+local function boxValue(v)
+    if v == nil then return UNREADABLE end
+    if API.IsSecret(v) then return UNREADABLE end
+    return v
+end
+local function draftBoxes()
+    local subj, body = rawget(_G, "SendMailSubjectEditBox"), rawget(_G, "SendMailBodyEditBox")
+    local money, cod = rawget(_G, "SendMailMoney"), rawget(_G, "SendMailCODButton")
+    local copper = rawget(_G, "MoneyInputFrame_GetCopper")
+    local c = UNREADABLE
+    if copper and money then
+        local ok, v = pcall(copper, money)
+        if ok then c = boxValue(v) end
+    end
+    return boxValue(subj and subj:GetText()), boxValue(body and body:GetText()), c,
+        boxValue(cod and cod:GetChecked())
+end
+
 --------------------------------------------------------------------------------
 -- The state: what a click would do, or why not
 --------------------------------------------------------------------------------
@@ -148,8 +170,14 @@ function BankUI.State()
     return "off", "Nothing for " .. bank.name .. " in your bags.", bank
 end
 
+-- Only while the button can be seen (#82): its events (item data loads, the
+-- cursor, the bags) fire all session long, and each state reads every
+-- character and the bags. Its OnShow catches up. Each read keeps the draft's
+-- boxes as it saw them, for the OnUpdate's recheck to compare with.
+local seenBoxes = {}
 local function refresh()
-    if not button then return end
+    if not (button and button:IsVisible()) then return end
+    seenBoxes[1], seenBoxes[2], seenBoxes[3], seenBoxes[4] = draftBoxes()
     local mode = BankUI.State()
     local on = mode == "fill" or mode == "prepare"
     button:SetEnabled(on)
@@ -655,16 +683,30 @@ function BankUI.Start()
     button:SetScript("OnClick", safely("bank fill", onClick))
     button:SetScript("OnEnter", BankUI.Tip)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnShow", safely("bank show", refresh))
     -- The draft's text and money boxes change without an event: a light
-    -- recheck while the Send tab shows (the button's OnUpdate runs only then).
+    -- recheck while the Send tab shows (the button's OnUpdate runs only then),
+    -- which reads the state only when a box changed since the last read,
+    -- whatever made it (#82: a state read is about 57 KB, twice a second was
+    -- 7 MB a minute).
     local since = 0
     button:SetScript("OnUpdate", function(_, elapsed)
         since = since + elapsed
-        if since >= 0.5 then
-            since = 0
-            refresh()
-        end
+        if since < 0.5 then return end
+        since = 0
+        local s, b, c, d = draftBoxes()
+        if s ~= seenBoxes[1] or b ~= seenBoxes[2] or c ~= seenBoxes[3] or d ~= seenBoxes[4] then refresh() end
     end)
+    -- AltStable's list can change while the Send tab shows (a sync filling in
+    -- the bank's ruleset): no event of ours says so.
+    -- So can our own saved characters (an expiry prunes the record that gave
+    -- the bank its ruleset). The page follows only while it can be seen: it
+    -- stays "shown" in a closed window, and reads it all again when it opens.
+    Registry.OnAltStableChange(safely("bank characters", function()
+        refresh()
+        if page and page:IsVisible() then BankUI.RefreshPage() end
+    end))
+    GM.Store.OnChange(refresh)
     BankUI.button = button
     refresh()
 end

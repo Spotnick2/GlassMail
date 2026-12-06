@@ -324,6 +324,65 @@ first.keep._scripts.OnEnterPressed(first.keep)  -- a late Enter: nothing to comm
 first.keep._scripts.OnEditFocusLost(first.keep)
 eq(next.keep, nextKeep, "  a late Enter or focus loss changes nothing")
 
+-- #82: the button's events fire all session long (item data loads, the cursor,
+-- the bags), and each state reads every character and the bags. Away from the
+-- Send tab nothing is read; showing it catches up.
+clearDraft()
+open()
+UI.Refresh()
+check(button:IsVisible() and button:IsEnabled(), "(the Send tab shows, the button is on)")
+close()
+local reads, bankFor = 0, Bank.For
+Bank.For = function(...) reads = reads + 1; return bankFor(...) end
+WoW.cursor = { b = 9, s = 9, id = SWORD, count = 1 }
+for _, e in ipairs({ { "ITEM_DATA_LOAD_RESULT", 4242, true }, { "CURSOR_CHANGED" }, { "BAG_UPDATE_DELAYED" },
+    { "ITEM_LOCK_CHANGED", 0, 1 }, { "MAIL_SEND_INFO_UPDATE" }, { "PLAYER_REGEN_ENABLED" } }) do
+    WoW.fire(e[1], e[2], e[3])
+end
+UI.Refresh()
+button._scripts.OnUpdate(button, 1)
+eq(reads, 0, "the mailbox closed: no event reads the bank's state")
+check(button:IsEnabled(), "  (so the button still shows what it last read)")
+MailFrame:Show()
+MailFrameTab_OnClick(nil, 2)
+check(reads > 0 and not button:IsEnabled(), "shown again: it reads at once (something on the cursor: off)")
+reads = 0
+WoW.cursor = nil
+WoW.fire("CURSOR_CHANGED")
+check(reads > 0 and button:IsEnabled(), "  and follows its events while it shows")
+-- Its twice-a-second recheck reads the state only when a box of the draft changed.
+button._scripts.OnUpdate(button, 1)   -- the boxes as they are now
+reads = 0
+for _ = 1, 4 do button._scripts.OnUpdate(button, 0.5) end
+eq(reads, 0, "the recheck: an unchanged draft reads nothing")
+for _, c in ipairs({
+    { "a subject", function() SendMailSubjectEditBox:SetText("hi") end, function() SendMailSubjectEditBox:SetText("") end },
+    { "a letter", function() SendMailBodyEditBox:SetText("hi") end, function() SendMailBodyEditBox:SetText("") end },
+    { "money", function() WoW.moneyInput = 500 end, function() WoW.moneyInput = 0 end },
+    { "C.O.D.", function() SendMailCODButton:SetChecked(true) end, function() SendMailCODButton:SetChecked(false) end },
+}) do
+    c[2]()
+    button._scripts.OnUpdate(button, 0.2)
+    check(button:IsEnabled(), "  not before half a second: " .. c[1])
+    button._scripts.OnUpdate(button, 0.3)
+    check(not button:IsEnabled(), "  " .. c[1] .. " typed: read, the button is off")
+    c[3]()
+    button._scripts.OnUpdate(button, 0.5)
+    check(button:IsEnabled(), "  and on again when it goes")
+end
+-- PR #83's review: an event's read between two rechecks. A key typed, an
+-- event reads it (off), the key erased before the next recheck: the recheck
+-- compares with what that read saw, not with its own last look.
+button._scripts.OnUpdate(button, 0.5)   -- the recheck sees an empty draft
+SendMailSubjectEditBox:SetText("h")
+WoW.fire("ITEM_DATA_LOAD_RESULT", 4242, true)
+check(not button:IsEnabled(), "an event reads the typed subject: off")
+SendMailSubjectEditBox:SetText("")
+button._scripts.OnUpdate(button, 0.5)
+check(button:IsEnabled(), "  erased before the next recheck: it reads again, on")
+Bank.For = bankFor
+close()
+
 -- /gmail banknotice
 SlashCmdList.GLASSMAIL("banknotice off")
 eq(GM.db.bankNotice, false, "/gmail banknotice off")

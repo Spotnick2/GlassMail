@@ -153,6 +153,8 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   reading), saved as the character's `ruleset`; `Registry.RulesetOf(c)` takes a character, its known
   `ruleset` first (AltStable's too), then its realm's name (older records). An AltStable character
   with neither (AltStable v1.10.0 has no `ruleset`) takes our own record's for its GUID.
+  `Registry.OnAltStableChange(fn)`: AltStable's `CharactersChanged` and `ProvenanceChanged` (the
+  bank button follows them).
 - **`Core\Sent.lua`**: every send, captured at the `SendMail` post-hook and attributed by a 120 s
   window (`sent` only when it is the one candidate at `MAIL_SEND_SUCCESS`, else `unconfirmed` at its
   end; a stranger's send waits for the dialog's close; error 457 drops it), plus the returns Trash
