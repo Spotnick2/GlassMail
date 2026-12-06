@@ -699,10 +699,14 @@ function BankUI.Start()
     end)
     -- AltStable's list can change while the Send tab shows (a sync filling in
     -- the bank's ruleset): no event of ours says so.
+    -- So can our own saved characters (an expiry prunes the record that gave
+    -- the bank its ruleset). The page follows only while it can be seen: it
+    -- stays "shown" in a closed window, and reads it all again when it opens.
     Registry.OnAltStableChange(safely("bank characters", function()
         refresh()
-        BankUI.RefreshPage()
+        if page and page:IsVisible() then BankUI.RefreshPage() end
     end))
+    GM.Store.OnChange(refresh)
     BankUI.button = button
     refresh()
 end
