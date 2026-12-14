@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Search the item grid.** A search box over the items in the mailbox keeps the ones whose name
+  has every word you type. The grid shows 8 rows now, to make room for it; the rest still
+  scroll.
+
 ## v1.1.2
 
 - **Far less memory.** With a bank character set, Glass Mail rechecked its bank button every time
