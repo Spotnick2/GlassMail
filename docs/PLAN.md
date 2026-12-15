@@ -678,7 +678,8 @@ or money and `expires > now`: their count, their money, the soonest `expires`. n
   The first open in a session shows Sent; after that, the folder last shown.
 - **Search box** above the list (a plain `EditBox` on a pane, "Search" as a grey hint while empty):
   filters the open folder as you type; Escape clears its focus. Matching: the query and each field
-  lower-cased, a plain `find` (no patterns), every space-separated word must match some field.
+  case-folded (`API.Fold`, #91; lower-cased until then), a plain `find` (no patterns), every
+  space-separated word must match some field.
 - **The list:** a pool of row frames (as many as fit, about 10), an offset, the mouse wheel and a
   thin scroll bar of ours (a `Slider`): 1000 Sent records never build 1000 frames. Rows are two
   lines; up to 6 item icons (`C_Item.GetItemIconByID`), each with its count and a tooltip
@@ -977,7 +978,7 @@ instead. (Blizzard's own To-box autocomplete already searches the guild as you t
   the button (`TOPLEFT` to its `BOTTOMLEFT`, 0, -2), about 240 x 330, `DIALOG` strata, toplevel,
   glass (`Skin.AddWindow`, joins the repaint), a title ("Pick a recipient") and a close ×.
 - **A search box** (our `EditBox`, `SetAutoFocus(false)`) at the top, **focused when the panel
-  opens**. As you type, the list filters: lower-cased, plain `find`, every space-separated word
+  opens**. As you type, the list filters: case-folded (`API.Fold`, #91), plain `find`, every space-separated word
   must be in the name; **each change of the query puts the list back at the top**. Enter picks the
   first name of the filtered list (titles skipped; nothing when none). **While the search has
   focus, Escape closes only the picker**; without focus, Blizzard's own keyboard handling applies
@@ -1073,10 +1074,12 @@ Enter moves to the subject and Tab to the next field, keeping the name; losing f
      other account's alts; Blizzard already has friends, guild and people interacted with): the
      picker's "My characters" list (reachable, not hidden, not the current character, no other
      realm's; one function now shared by `Address.Sections()` and the completion, no other section
-     read), in name order, the first whose lower-cased start equals the lower-cased
-     text (plain bytes, `name:lower():sub(1, #text) == text:lower()`) and that is longer than the
-     text. **The whole list is checked first:** if the text already is one of them
-     (case-insensitively), nothing, even when a longer one comes earlier.
+     read), in name order, the first whose start equals the text, case aside, and that is longer
+     than the text: the name's own first `#text` bytes, folded, against the folded text
+     (`API.Fold(name:sub(1, #text)) == API.Fold(text)`, #91; `lower` until then). Comparing the
+     name's own bytes keeps `#text` where the typed part ends even when folding changes a length.
+     **The whole list is checked first:** if the text already is one of them (case-insensitively),
+     nothing, even when a longer one comes earlier.
 - **The completion:** `SetText(name)` (the name's own case, as Blizzard's), then
   `HighlightText(#text, #name)` and `SetCursorPosition(#text)`, bytes, as Blizzard
   (`AutoComplete.lua:408-410`). `SetText` is the picker's pick (session 6: `SetText` then Send
@@ -1097,8 +1100,8 @@ Enter moves to the subject and Tab to the next field, keeping the name; losing f
 **Known limits** (said, not fixed): when Blizzard has any match, ours isn't offered even if it
 is the alt you meant ("Ka" gives Blizzard's guildmate "Kaleid", not your other account's
 "Karuzo"): type one more letter, or use the picker. Only my characters complete (a recent
-recipient Blizzard doesn't know doesn't). Inline only, no dropdown entry. Lower-casing is ASCII
-(`string.lower`), so an accented capital matches only as typed.
+recipient Blizzard doesn't know doesn't). Inline only, no dropdown entry. Matching folds case through `API.Fold` (#91), so an accented
+capital matches its small letter; before #91 it was `string.lower`, ASCII only.
 
 **Tests** (`test_complete.lua`, each mutation-tested). The stubs get enough of Blizzard's
 autocomplete on the To box: `C_AutoComplete` answering from `WoW.autocomplete` (the text up to the
