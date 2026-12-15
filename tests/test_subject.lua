@@ -1,7 +1,6 @@
--- Subject.lua: S2, the subject filled from the first item or the gold
--- (PLAN.md, "S2: the subject", #59). The stubs' SendMailFrame_Update is
--- Blizzard's subject part as on 70959: its own item fill only while COD is
--- enabled.
+-- Subject.lua: S2, the subject filled from the gold sent (PLAN.md, "S2: the
+-- subject", #59). Items are Blizzard's: the stubs' SendMailFrame_Update is its
+-- subject part as since 71091, its own item fill whether COD is on or off (#61).
 dofile("tests/wow_stubs.lua")
 dofile("tests/harness.lua")
 
@@ -35,21 +34,23 @@ local before = WoW.sendUpdates or 0
 SendMailFrame_Update()
 eq(WoW.sendUpdates, before + 1, "  Blizzard's own update still runs")
 
--- Items (COD off: Blizzard's fill doesn't run) -------------------------------------
+-- Items are Blizzard's (COD off, as on Forever) ------------------------------------
 clear()
+check(Subject.Wanted() == nil, "an empty draft: nothing wanted")
+WoW.draft.items = { [1] = { id = 2589, count = 5, name = "Linen Cloth" } }
+eq(Subject.Wanted(), "Linen Cloth (5)", "an item alone: Blizzard's title wanted (written only over our own gold, below)")
+WoW.draft.items = { [1] = { id = 2589, count = 1, name = WoW.Secret("name") } }
+eq(Subject.Wanted(), nil, "  a secret name: nothing")
+WoW.draft.items = { [1] = { id = 2589, count = WoW.Secret("count"), name = "Linen Cloth" } }
+eq(Subject.Wanted(), nil, "  a secret count: nothing")
+WoW.draft.items = { [1] = { id = 2589, count = 1, name = "Odd|cffname" } }
+eq(Subject.Wanted(), nil, "  a | in the name: nothing")
+WoW.draft = {}
 attach(1, 2589, 5, "Linen Cloth")
-eq(box:GetText(), "Linen Cloth (5)", "an item fills the empty subject, with its count")
-attach(2, 2592, 1, "Wool Cloth")
-eq(box:GetText(), "Linen Cloth (5)", "  a second item changes nothing")
+eq(box:GetText(), "Linen Cloth (5)", "an item: Blizzard's own fill names it, COD off")
+eq(Subject._test.Ours(), nil, "  not ours")
 detach(1)
-eq(box:GetText(), "Wool Cloth", "  the first gone: the next one's name, no count for one")
-detach(2)
-eq(box:GetText(), "", "  every item gone: cleared")
-eq(Subject._test.Ours(), nil, "  and forgotten")
-
-clear()
-attach(3, 2589, 1, "Linen Cloth")
-eq(box:GetText(), "Linen Cloth", "the first slot with an item, wherever it is")
+eq(box:GetText(), "", "  Blizzard clears its own")
 
 clear()
 box:SetText("For the bank")
@@ -58,74 +59,51 @@ eq(box:GetText(), "For the bank", "a typed subject is never touched")
 detach(1)
 eq(box:GetText(), "For the bank", "  and stays after the item goes")
 
-clear()
-attach(1, 2589, 5, "Linen Cloth")
-box:SetText("Linen for you")
-attach(2, 2592, 1, "Wool Cloth")
-detach(1)
-eq(box:GetText(), "Linen for you", "our text edited by the player is theirs")
-detach(2)
-eq(box:GetText(), "Linen for you", "  kept when the items go")
-
 -- A key typed makes it the player's, even back to our text (Codex, round 1).
 local function typeIn(text)
     box._text = text
     box:GetScript("OnTextChanged")(box, true)
 end
 clear()
-attach(1, 2589, 5, "Linen Cloth")
-typeIn("Linen Cloth (5)!")
-typeIn("Linen Cloth (5)")
-detach(1)
-eq(box:GetText(), "Linen Cloth (5)", "typed back to our text: still the player's")
+WoW.setMoney(30000)
+eq(box:GetText(), "3 Gold", "(gold written)")
+typeIn("3 Gold!")
+typeIn("3 Gold")
+WoW.setMoney(0)
+eq(box:GetText(), "3 Gold", "typed back to our text: still the player's")
 typeIn("")
-attach(1, 2589, 2, "Linen Cloth")
-eq(box:GetText(), "Linen Cloth (2)", "  emptied by the player: filled again")
+WoW.setMoney(20000)
+eq(box:GetText(), "2 Gold", "  emptied by the player: filled again")
 
--- The box keeps 64 letters (MailFrame.xml:681): ours is what it kept.
+-- The box keeps 64 letters (MailFrame.xml:681): ours is what it kept. A box
+-- cut at 4 here, so the gold's title is cut.
 clear()
 local realSetText = box.SetText
-rawset(box, "SetText", function(self, t) realSetText(self, t:sub(1, 64)) end)
-local long = string.rep("x", 70)
-attach(1, 2589, 1, long)
-eq(box:GetText(), long:sub(1, 64), "a long title, cut by the box")
+rawset(box, "SetText", function(self, t) realSetText(self, t:sub(1, 4)) end)
+WoW.setMoney(30000)
+eq(box:GetText(), "3 Go", "a long title, cut by the box")
 local writes = 0
 local cutSetText = box.SetText
 rawset(box, "SetText", function(self, t) writes = writes + 1; cutSetText(self, t) end)
 SendMailFrame_Update()
 eq(writes, 0, "  the same title again: not rewritten")
-detach(1)
-eq(box:GetText(), "", "  its item gone: cleared, still ours")
+WoW.setMoney(0)
+eq(box:GetText(), "", "  its gold gone: cleared, still ours")
 rawset(box, "SetText", nil)
 
+-- Secrets and escapes: nothing.
 clear()
-attach(1, 2589, 1, "")
-eq(box:GetText(), "", "an uncached item (empty name) gives nothing")
-attach(2, 2592, 2, "Wool Cloth")
-eq(box:GetText(), "Wool Cloth (2)", "  the next named one does")
-
--- Secrets: our refresh alone (the stubbed Blizzard update would touch them first).
-clear()
-WoW.draft.items = { [1] = { id = 2589, count = 1, name = WoW.Secret("name") } }
+local realCopper = MoneyInputFrame_GetCopper
+MoneyInputFrame_GetCopper = function() return WoW.Secret("copper") end
 Subject.Refresh()
-eq(box:GetText(), "", "a secret name: nothing")
-WoW.draft.items = { [1] = { id = 2589, count = WoW.Secret("count"), name = "Linen Cloth" } }
-Subject.Refresh()
-eq(box:GetText(), "", "a secret count: nothing")
-check(GM.failures.subject == nil, "  neither throws")
-
-clear()
-attach(1, 2589, 1, "Odd|cffname")
-eq(box:GetText(), "", "a | in the name: nothing")
-
--- COD enabled: items are Blizzard's -----------------------------------------------
-clear()
-WoW.codEnabled = true
-attach(1, 2589, 5, "Linen Cloth")
-eq(box:GetText(), "Linen Cloth (5)", "COD enabled: Blizzard's own fill names it")
-eq(Subject._test.Ours(), nil, "  not ours")
-detach(1)
-eq(box:GetText(), "", "  Blizzard clears its own")
+eq(box:GetText(), "", "a secret amount: nothing")
+check(GM.failures.subject == nil, "  it doesn't throw")
+MoneyInputFrame_GetCopper = realCopper
+local realCoin = C_CurrencyInfo.GetCoinText
+C_CurrencyInfo.GetCoinText = function() return "3 |cffffd700Gold|r" end
+WoW.setMoney(30000)
+eq(box:GetText(), "", "a | in the client's words: nothing")
+C_CurrencyInfo.GetCoinText = realCoin
 
 -- Gold -------------------------------------------------------------------------------
 clear()
@@ -150,18 +128,46 @@ eq(box:GetText(), "3 Gold", "  Send Money again: the gold")
 SendMailRadioButton_OnClick(2)
 eq(box:GetText(), "", "  COD again: ours cleared")
 
--- Items beat gold ----------------------------------------------------------------------
-clear()
-WoW.setMoney(30000)
-attach(1, 2589, 5, "Linen Cloth")
-eq(box:GetText(), "Linen Cloth (5)", "gold, then an item: the item names it")
-detach(1)
-eq(box:GetText(), "3 Gold", "  the item gone: the gold again")
-
 clear()
 WoW.codEnabled = true
 WoW.setMoney(30000)
 eq(box:GetText(), "3 Gold", "COD enabled: gold still filled")
+
+-- Items and gold: the first to name the mail keeps it --------------------------------
+clear()
+attach(1, 2589, 5, "Linen Cloth")
+WoW.setMoney(30000)
+eq(box:GetText(), "Linen Cloth (5)", "an item, then gold: the item's name stays (Blizzard's, not ours)")
+detach(1)
+eq(box:GetText(), "3 Gold", "  the item gone: Blizzard clears its own, and the gold fills it")
+check(Subject._test.Ours() ~= nil, "  ours now")
+
+clear()
+WoW.setMoney(30000)
+attach(1, 2589, 5, "Linen Cloth")
+eq(box:GetText(), "3 Gold", "gold, then an item: the gold stays (Blizzard leaves a subject it didn't write)")
+detach(1)
+eq(box:GetText(), "3 Gold", "  and the item gone, still the gold")
+
+-- The gold going while an item stays (Codex on #90): the money boxes never
+-- reach Blizzard's fill, and an empty subject disables Send.
+clear()
+WoW.setMoney(30000)
+attach(1, 2589, 5, "Linen Cloth")
+local updates = WoW.sendUpdates
+WoW.setMoney(0)
+eq(WoW.sendUpdates, updates, "(the money change runs no SendMailFrame_Update)")
+eq(box:GetText(), "Linen Cloth (5)", "gold, an item, the gold set to 0: the item's title, not an empty subject")
+check(Subject._test.Ours() ~= nil, "  ours")
+SendMailFrame_Update()
+eq(box:GetText(), "Linen Cloth (5)", "  an update keeps it")
+attach(2, 2592, 1, "Wool Cloth")
+detach(1)
+eq(box:GetText(), "Wool Cloth", "  the first item gone: the next one's title, Blizzard's rule")
+detach(2)
+eq(box:GetText(), "", "  every item gone: cleared")
+WoW.setMoney(20000)
+eq(box:GetText(), "2 Gold", "  gold again: the gold")
 
 -- The send's reset (MailFrame.lua:1422-1428): the subject cleared, the update
 -- (which still sees the gold and fills it), then the coin boxes one by one.
@@ -182,15 +188,14 @@ eq(Subject._test.Ours(), nil, "  nothing remembered")
 -- The setting ---------------------------------------------------------------------------
 clear()
 GM.Settings.SetSubjectFill(false)
-attach(1, 2589, 5, "Linen Cloth")
 WoW.setMoney(30000)
 eq(box:GetText(), "", "off: nothing filled")
 GM.Settings.SetSubjectFill(true)
 SendMailFrame_Update()
-eq(box:GetText(), "Linen Cloth (5)", "  on again: the next update fills")
+eq(box:GetText(), "3 Gold", "  on again: the next update fills")
 GM.Settings.SetSubjectFill(false)
-detach(1)
-eq(box:GetText(), "Linen Cloth (5)", "  turned off: what was written stays")
+WoW.setMoney(0)
+eq(box:GetText(), "3 Gold", "  turned off: what was written stays")
 
 eq(GM.DEFAULTS.subjectFill, true, "subjectFill is on by default")
 GlassMailDB.subjectFill = "yes"
@@ -200,7 +205,8 @@ SlashCmdList.GLASSMAIL("subject off")
 eq(GM.db.subjectFill, false, "/gmail subject off")
 SlashCmdList.GLASSMAIL("subject on")
 eq(GM.db.subjectFill, true, "/gmail subject on")
-check(table.concat(GM.HelpLines(), " "):find("/gmail subject on/off", 1, true) ~= nil, "  /gmail help lists it")
+check(table.concat(GM.HelpLines(), " "):find("/gmail subject on/off - fill an empty subject with the gold sent", 1, true) ~= nil,
+    "  /gmail help lists it, as the gold only")
 local O = GM.Options._test
 O.panel:Show()
 eq(O.subjectFill:GetChecked(), true, "the options page's checkbox shows it on")
@@ -210,10 +216,9 @@ eq(GM.db.subjectFill, false, "  a click turns it off")
 
 -- A failure is recorded, not thrown --------------------------------------------------------
 clear()
-local real = C_Mail.IsCODEnabled
-C_Mail.IsCODEnabled = function() error("boom") end
+MoneyInputFrame_GetCopper = function() error("boom") end
 SendMailFrame_Update()
 check(GM.failures.subject ~= nil, "a failing refresh is recorded under 'subject'")
-C_Mail.IsCODEnabled = real
+MoneyInputFrame_GetCopper = realCopper
 
 done("test_subject")

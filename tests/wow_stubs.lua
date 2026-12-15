@@ -839,9 +839,10 @@ C_CurrencyInfo.GetCoinText = function(c, sep)
     if k > 0 then parts[#parts + 1] = k .. " Copper" end
     return table.concat(parts, sep or " ")
 end
--- SendMailFrame_Update's subject part as on 70959 (MailFrame.lua:1288-1342):
--- the item title only while COD is enabled; else the subject is cleared when
--- it is the previous item's, and previousItem is "".
+-- SendMailFrame_Update's subject part as since 71091 (MailFrame.lua:1286-1338):
+-- with an item, an empty subject or the previous item's becomes the item
+-- title (70959 had it only while COD was enabled, #61); without, the subject
+-- is cleared when it is the previous item's, and previousItem is "".
 SendMailFrame.previousItem = ""
 function SendMailFrame_Update()
     WoW.sendUpdates = (WoW.sendUpdates or 0) + 1
@@ -856,7 +857,7 @@ function SendMailFrame_Update()
         end
     end
     local subject = SendMailSubjectEditBox
-    if itemCount > 0 and C_Mail.IsCODEnabled() then
+    if itemCount > 0 then
         if subject:GetText() == "" or subject:GetText() == SendMailFrame.previousItem then
             itemTitle = itemTitle or ""
             subject:SetText(itemTitle)

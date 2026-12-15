@@ -24,7 +24,7 @@ local DEFAULTS = {
     expiryDays = 30, recentMax = 20,
     -- S1: the To box starts with the last name this character mailed (Address.lua).
     autofill = true,
-    -- S2: an empty subject gets the first item's name or the gold sent (Subject.lua).
+    -- S2: an empty subject gets the gold sent (Subject.lua); items are Blizzard's.
     subjectFill = true,
     -- N1: a chat line at the mailbox when items are ready for the bank (Bank.lua).
     bankNotice = true,
@@ -191,7 +191,7 @@ local function helpLines()
             .. GM.db.recentMax .. ")",
         "/gmail autofill on/off - start the To box with the last name this character mailed ("
             .. (GM.db.autofill and "on" or "off") .. ")",
-        "/gmail subject on/off - fill an empty subject with the first item or the gold ("
+        "/gmail subject on/off - fill an empty subject with the gold sent ("
             .. (GM.db.subjectFill and "on" or "off") .. ")",
         "/gmail bank - the bank character and what goes to it",
         "/gmail banknotice on/off - a chat line at the mailbox when items are ready for the bank ("

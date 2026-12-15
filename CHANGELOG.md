@@ -5,6 +5,11 @@
 - **Search the item grid.** A search box over the items in the mailbox keeps the ones whose name
   has every word you type. The grid shows 8 rows now, to make room for it; the rest still
   scroll.
+- **The subject fill is gold only.** Blizzard's own fill (an attached item names an empty subject)
+  works again since client 1.60.1.71091, so Glass Mail no longer does it too. Glass Mail still
+  writes the gold you send into an empty subject. Whichever comes first names the mail: an item,
+  then gold, keeps the item's name; gold, then an item, keeps the gold, and when that gold is
+  removed the subject becomes the item's name.
 - **Accented letters match in any case** in every search: the item grid, the Glass Mail window
   and the address book, and in the To box's completion of your characters. "élodie" now finds
   "Élodie" (it matched only as typed).
