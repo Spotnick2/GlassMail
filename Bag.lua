@@ -9,9 +9,11 @@
 -- kind "items" (Core/Ops.lua), stopped by the footer's Stop or by a click on
 -- that item again.
 -- - The search box under the title keeps the items whose name has every word
---   typed (plain find, any case), as the window's search does. A name not
---   cached yet asks RequestLoadItemDataByID once per item per session, and its
---   load refreshes; until then that item doesn't match.
+--   typed (plain find, any case through the client's UTF-8 case folding).
+--   A name not cached yet asks RequestLoadItemDataByID once per item per
+--   session, and its load refreshes; until then that item doesn't match.
+--   A click acts only on the item it was pressed on (a refresh may rebind
+--   the button before the release).
 
 GlassMail = GlassMail or {}
 local GM = GlassMail
@@ -30,7 +32,7 @@ Bag.COLS, Bag.ROWS = COLS, ROWS
 
 local toggle, panel, ui
 local entries, offset = {}, 0   -- what the grid shows (the search's matches); offset in rows
-local query = ""                -- lower-cased search text
+local query = ""                -- the search text, folded (Bag.Fold)
 local asked = {}                -- itemID -> true: its data was requested this session
 local pending = false           -- a refresh is queued for the next frame
 
@@ -83,15 +85,28 @@ local function searchName(id)
     return name
 end
 
+-- Text folded for an any-case match: the client's UTF-8 case folding
+-- (C_Intl.FoldCase: "É" and "é" alike, where Lua's lower is ASCII only), else
+-- lower when it is absent or returns nothing.
+function Bag.Fold(s)
+    local intl = rawget(_G, "C_Intl")
+    local fold = type(intl) == "table" and intl.FoldCase
+    if fold then
+        local ok, r = pcall(fold, s)
+        if ok and not API.IsSecret(r) and type(r) == "string" then return r end
+    end
+    return s:lower()
+end
+
 -- The entries whose item name has every word of the query.
 function Bag.Filter(list, text)
     local ws = {}
-    for w in (text or ""):lower():gmatch("%S+") do ws[#ws + 1] = w end
+    for w in Bag.Fold(text or ""):gmatch("%S+") do ws[#ws + 1] = w end
     if #ws == 0 then return list end
     local out = {}
     for _, e in ipairs(list) do
         local name = searchName(e.id)
-        local hay, ok = name and name:lower(), name ~= nil
+        local hay, ok = name and Bag.Fold(name), name ~= nil
         for _, w in ipairs(ws) do
             if not ok then break end
             ok = hay:find(w, 1, true) ~= nil
@@ -179,9 +194,16 @@ end
 
 local function onStop(r) GM.OpenAll.Summary(r) end
 
+-- The item under the press. A click fires on release, and a refresh in between
+-- (an item load, an inbox update) can rebind the button: then the click is
+-- dropped rather than taking an item the player never pressed.
+local function press(b) b.pressed = b.entry and b.entry.id end
+
 local function click(b)
-    local e = b.entry
+    local e, pressed = b.entry, b.pressed
+    b.pressed = nil
     if not e then return end
+    if pressed ~= nil and pressed ~= e.id then return end
     local active = Ops.Items()
     if active then
         if active[e.id] then Ops.Stop("stopped") end
@@ -206,6 +228,7 @@ local function newButton(parent, i)
     b.glow:SetAllPoints(b)
     b.glow:Hide()
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnMouseDown", press)
     b:SetScript("OnClick", click)
     b:SetScript("OnEnter", showTip)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -242,7 +265,7 @@ local function build()
     search:SetScript("OnTextChanged", function(self)
         local text = self:GetText() or ""
         hint:SetShown(text == "")
-        query, offset = text:lower(), 0
+        query, offset = Bag.Fold(text), 0
         Bag.Refresh()
     end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)

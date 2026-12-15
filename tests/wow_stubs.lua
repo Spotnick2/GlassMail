@@ -628,6 +628,13 @@ C_Item = {
 -- The Escape list (UIParent.lua): CloseSpecialWindows hides each named frame.
 UISpecialFrames = {}
 C_CurrencyInfo = { GetCoinTextureString = function(c) return tostring(c) .. "c" end }
+-- C_Intl.FoldCase: UTF-8 case folding. Here ASCII, plus Latin-1's capitals
+-- (U+00C0-U+00DE, bytes C3 80-9E) to their small letters (+0x20), enough
+-- for "É" / "é". WoW.foldCase = false takes it away (MayReturnNothing).
+C_Intl = { FoldCase = function(s)
+    if WoW.foldCase == false then return nil end
+    return (s:lower():gsub("\195([\128-\158])", function(c) return "\195" .. string.char(c:byte() + 32) end))
+end }
 -- The client's bit library (Lua 5.1 has none): band over non-negative ints.
 bit = { band = function(a, b)
     local r, p = 0, 1

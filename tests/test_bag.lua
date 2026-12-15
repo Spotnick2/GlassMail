@@ -196,6 +196,46 @@ WoW.fire("ITEM_DATA_LOAD_RESULT", HERB, true)
 eq(ids(), "", "  its load refreshes a frame later")
 WoW.flushTimers(0)
 eq(ids(), tostring(HERB), "  and then it matches")
+-- Any case beyond ASCII: the client's folding (Codex on #89).
+local SCALE = 9101
+WoW.itemInfo[SCALE] = { maxStack = 20, family = 0 }
+WoW.itemNames[SCALE] = "Écaille de dragon"
+WoW.inbox[#WoW.inbox + 1] = { sender = "D", subject = "d", items = { [1] = { id = SCALE, count = 1 } } }
+WoW.fire("MAIL_INBOX_UPDATE")
+search("écaille")
+eq(ids(), tostring(SCALE), "a capital beyond ASCII matches its small letter (C_Intl.FoldCase)")
+search("ÉCAILLE DRAGON")
+eq(ids(), tostring(SCALE), "  and the other way round")
+WoW.foldCase = false
+search("DRAGON")
+eq(ids(), tostring(SCALE), "FoldCase returning nothing: lower instead, ASCII still any case")
+WoW.foldCase = nil
+
+-- A click acts only on the item it was pressed on (Codex on #89): a load
+-- between press and release puts an earlier match on the pressed button.
+local EARLY, LATE = 9201, 9202
+WoW.itemInfo[EARLY] = { maxStack = 20, family = 0 }
+WoW.itemInfo[LATE] = { maxStack = 20, family = 0 }
+WoW.itemNames[LATE] = "Iron Bar"
+WoW.inbox = {
+    { sender = "A", subject = "a", items = { [1] = { id = EARLY, count = 1 } } },
+    { sender = "B", subject = "b", items = { [1] = { id = LATE, count = 1 } } },
+}
+WoW.fire("MAIL_INBOX_UPDATE")
+search("bar")
+local first = buttons()[1]
+eq(first.entry.id, LATE, "the only cached match on the first button")
+first:GetScript("OnMouseDown")(first, "LeftButton")
+WoW.itemNames[EARLY] = "Bronze Bar"
+WoW.fire("ITEM_DATA_LOAD_RESULT", EARLY, true)
+WoW.flushTimers(0)
+eq(first.entry.id, EARLY, "  a load between press and release rebinds that button")
+click(first)
+eq(Ops.Running(), false, "  the release takes nothing")
+first:GetScript("OnMouseDown")(first, "LeftButton")
+click(first)
+eq(Ops.Items() and Ops.Items()[EARLY], true, "pressed and released on the same item: it is taken")
+Ops.Stop("stopped")
 -- Scrolled, then a search: back to the first row.
 WoW.inbox = {}
 for i = 1, 100 do
