@@ -1,17 +1,12 @@
--- Subject.lua: S2, the subject filled from the first item or the gold (PLAN.md,
--- "S2: the subject", #59).
+-- Subject.lua: S2, the subject filled from the gold sent (PLAN.md, "S2: the
+-- subject", #59), Postal's "Wire": from the money box, never a COD amount.
+-- Only an empty subject or the one written here is ever changed.
 --
--- Client 1.60.1.70959 moved Blizzard's own subject fill under
--- C_Mail.IsCODEnabled() (MailFrame.lua:1323), and COD is off on Forever, so an
--- attached item no longer names the mail. While COD is off this applies
--- Blizzard's rule itself; and, from the money box, the gold sent (never a COD
--- amount). Only an empty subject or the one written here is ever changed.
---
--- WORKAROUND, TO REMOVE (#61): the item half (itemTitle and its use in
--- Subject.Wanted) only stands in for Blizzard's fill, reported as
--- Stanzilla/WoWUIBugs#903. Once a client build puts that fill back outside the
--- COD check, delete it and its tests; keep the gold half (a feature). Until
--- then the two coexist: a subject Blizzard wrote is not ours, so it is left.
+-- Items are Blizzard's: its own fill names the mail from the first attachment
+-- (SendMailFrame_Update, MailFrame.lua:1328-1332). Client 70959 had put that
+-- fill under C_Mail.IsCODEnabled() (COD is off on Forever) and Glass Mail stood
+-- in for it; 71091 put it back (#61). A subject Blizzard wrote is not ours, so
+-- it is left alone: the first of the item and the gold to name the mail keeps it.
 
 GlassMail = GlassMail or {}
 local GM = GlassMail
@@ -28,23 +23,6 @@ local function str(v)
     return v
 end
 
--- Blizzard's item title (MailFrame.lua:1302-1309): the first attachment with a
--- name, "Name (count)" when more than one. The workaround: remove with #61.
-local function itemTitle()
-    for a = 1, rawget(_G, "ATTACHMENTS_MAX_SEND") or 12 do
-        if HasSendMailItem(a) then
-            local name, _, _, count = GetSendMailItem(a)
-            name = str(name)
-            if name then
-                if API.IsSecret(count) or type(count) ~= "number" then return nil end
-                if count <= 1 then return name end
-                return name .. " (" .. count .. ")"
-            end
-        end
-    end
-    return nil
-end
-
 -- The gold to send, in the client's words; never a COD amount.
 local function goldTitle()
     local sendMoney, money = rawget(_G, "SendMailSendMoneyButton"), rawget(_G, "SendMailMoney")
@@ -56,9 +34,7 @@ end
 
 -- The subject Glass Mail would give the draft now, or nil.
 function Subject.Wanted()
-    local text
-    if not C_Mail.IsCODEnabled() then text = itemTitle() end
-    text = text or goldTitle()
+    local text = goldTitle()
     if not text or text:find("|", 1, true) then return nil end
     return text
 end

@@ -5,6 +5,10 @@
 - **Search the item grid.** A search box over the items in the mailbox keeps the ones whose name
   has every word you type. The grid shows 8 rows now, to make room for it; the rest still
   scroll.
+- **The subject fill is gold only.** Blizzard's own fill (an attached item names an empty subject)
+  works again since client 1.60.1.71091, so Glass Mail no longer does it too. Glass Mail still
+  writes the gold you send into an empty subject. Whichever comes first names the mail: an item,
+  then gold, keeps the item's name; gold, then an item, keeps the gold.
 
 ## v1.1.2
 

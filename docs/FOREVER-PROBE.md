@@ -286,7 +286,9 @@ Send then sent the mail normally, with nothing blocked.
   button's tooltip, owner's screenshot, 2026-11-18), so the subject stays empty. S2 (#59) fills it;
   reported as Stanzilla/WoWUIBugs#903. S2 checked in game on 70959 (owner, 2026-11-19): it works;
   `C_CurrencyInfo.GetCoinText(11200, ", ")` gave "1 Gold, 12 Silver" (a zero denomination left
-  out, no colour codes), sent from the Send Money box (screenshot).
+  out, no colour codes), sent from the Send Money box (screenshot). **Back on 71091**
+  (2026-11-24, read in `wow-ui-source`): the fill is outside the COD check again, only the COD
+  button's enabling under it; S2's item half was removed (#61).
 - **Blizzard's right-click clear by code**, `ClickSendMailItemButton(n, true)`: the attachment
   leaves the draft at once, its bag slot unlocked.
 - **A send to the player's own alt**: no confirmation dialog; `MAIL_SEND_SUCCESS` 0.22 s after
