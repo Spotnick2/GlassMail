@@ -196,8 +196,12 @@ local function onStop(r) GM.OpenAll.Summary(r) end
 
 -- The item under the press. A click fires on release, and a refresh in between
 -- (an item load, an inbox update) can rebind the button: then the click is
--- dropped rather than taking an item the player never pressed.
-local function press(b) b.pressed = b.entry and b.entry.id end
+-- dropped rather than taking an item the player never pressed. Only the left
+-- button clicks (the default registration), so only its press is kept: a
+-- right or middle press while left is held would replace it.
+local function press(b, button)
+    if button == "LeftButton" then b.pressed = b.entry and b.entry.id end
+end
 
 local function click(b)
     local e, pressed = b.entry, b.pressed
