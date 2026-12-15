@@ -66,7 +66,8 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   `IsSecret`, `RegisterEvents` (reports failures), `NoteCombat` / `InCombat` (`InCombatLockdown()` is
   still false inside the `PLAYER_REGEN_DISABLED` handler), `Fail(key, err)` (the **one** failure recorder,
   read by `/gmail failures`), `PlayerFullName`, `AddOnVersion`, `ClientBuild`, `SafeFrame`,
-  `Button`; `Debug` (the in-game checks' line, `/gmail debug on`, this session only). A
+  `Button`; `Fold` (any-case matching: `C_Intl.FoldCase`, UTF-8, else `lower`; every search and
+  the completion, #91); `Debug` (the in-game checks' line, `/gmail debug on`, this session only). A
   subset of GlassChat's; lift more from there.
 - **`Glass.lua`**: this addon's instance of the LibGlass material, built once at our
   `ADDON_LOADED` (`GM.BuildGlass`, from `Suite.Start`): Glass UI's preset while following, else
@@ -216,7 +217,7 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   `AddPane`). Escape closes it out of combat only (its `UISpecialFrames` entry leaves in combat).
 - **`Address.lua`**: S1. Our button on the mailbox's title bar, Send tab only (where the inbox has the item grid's; beside the To box it hid "Postage:"), opens our glass panel beside the mail window (a child
   of `SendMailFrame`): a search box, focused, over my characters (reachable, not hidden), recents,
-  friends and the guild, filtered as you type (every word, plain find), a fixed pool of rows; each
+  friends and the guild, filtered as you type (every word, plain find, `API.Fold`), a fixed pool of rows; each
   name once, no other realm's, never the current character. A pick (a click, or Enter for the
   first) is `SetText`, then the panel closes. Names are in their class colour when the class is
   known (`chars[guid].class`, AltStable's, the roster's token or a localized name mapped back,
@@ -239,7 +240,7 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
 - **`Bag.lua`**: I4. Our bag button on the inbox's title bar (left of the window's) toggles a
   glass panel beside `MailFrame` (a child of `InboxFrame`): every non-currency attachment merged
   by itemID in a fixed pool of 6 x 8 buttons, a row offset, under a search box (item names, every
-  word, plain find, folded by `C_Intl.FoldCase`, else `lower`; an uncached name is loaded once a session
+  word, plain find, `API.Fold`; an uncached name is loaded once a session
   and refreshes the grid). A click acts only on the item it was pressed on, and is an Ops `items` run
   (`Ops.TakeItems`: only those items, never money, COD and GM left); the footer's Stop, or the
   item's own button, stops it. Refreshed only while visible.

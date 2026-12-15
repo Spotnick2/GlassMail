@@ -204,7 +204,7 @@ local function words()
 end
 
 local function matches(name, ws)
-    local low = name:lower()
+    local low = API.Fold(name)
     for _, w in ipairs(ws) do
         if not low:find(w, 1, true) then return false end
     end
@@ -352,7 +352,7 @@ local function build(button)
     search:SetScript("OnTextChanged", function(self)
         local text = self:GetText() or ""
         hint:SetShown(text == "")
-        query = text:lower()
+        query = API.Fold(text)
         refilter(false)
     end)
     search:SetScript("OnEscapePressed", close)
@@ -429,9 +429,12 @@ end
 -- characters), the To box completes one of my characters Blizzard's way.
 --------------------------------------------------------------------------------
 
--- The name of my characters the typed text starts (case aside, plain bytes)
--- and is shorter than, the first in name order; nil when the text already is
--- one of them, or isn't a name's start.
+-- The name of my characters the typed text starts (case aside, through
+-- API.Fold) and is shorter than, the first in name order; nil when the text
+-- already is one of them, or isn't a name's start. The name's first #text
+-- bytes are what is compared (folded), so the completion's highlight and
+-- cursor, at #text, fall where the typed part ends even when folding changes
+-- a length.
 function Address.Complete(text)
     if API.IsSecret(text) or type(text) ~= "string" or text == "" then return nil end
     local me = Names.Key(API.PlayerFullName())
@@ -441,11 +444,10 @@ function Address.Complete(text)
         if c then names[#names + 1] = c end
     end
     table.sort(names, byName)
-    local low, found = text:lower(), nil
+    local low, found = API.Fold(text), nil
     for _, c in ipairs(names) do
-        local l = c:lower()
-        if l == low then return nil end
-        if not found and l:sub(1, #text) == low then found = c end   -- equal length: the line above
+        if API.Fold(c) == low then return nil end
+        if not found and #c > #text and API.Fold(c:sub(1, #text)) == low then found = c end
     end
     return found
 end

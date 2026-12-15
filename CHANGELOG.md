@@ -9,6 +9,9 @@
   works again since client 1.60.1.71091, so Glass Mail no longer does it too. Glass Mail still
   writes the gold you send into an empty subject. Whichever comes first names the mail: an item,
   then gold, keeps the item's name; gold, then an item, keeps the gold.
+- **Accented letters match in any case** in every search: the item grid, the Glass Mail window
+  and the address book, and in the To box's completion of your characters. "élodie" now finds
+  "Élodie" (it matched only as typed).
 
 ## v1.1.2
 

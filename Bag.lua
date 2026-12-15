@@ -32,7 +32,7 @@ Bag.COLS, Bag.ROWS = COLS, ROWS
 
 local toggle, panel, ui
 local entries, offset = {}, 0   -- what the grid shows (the search's matches); offset in rows
-local query = ""                -- the search text, folded (Bag.Fold)
+local query = ""                -- the search text, folded (API.Fold)
 local asked = {}                -- itemID -> true: its data was requested this session
 local pending = false           -- a refresh is queued for the next frame
 
@@ -85,28 +85,15 @@ local function searchName(id)
     return name
 end
 
--- Text folded for an any-case match: the client's UTF-8 case folding
--- (C_Intl.FoldCase: "É" and "é" alike, where Lua's lower is ASCII only), else
--- lower when it is absent or returns nothing.
-function Bag.Fold(s)
-    local intl = rawget(_G, "C_Intl")
-    local fold = type(intl) == "table" and intl.FoldCase
-    if fold then
-        local ok, r = pcall(fold, s)
-        if ok and not API.IsSecret(r) and type(r) == "string" then return r end
-    end
-    return s:lower()
-end
-
 -- The entries whose item name has every word of the query.
 function Bag.Filter(list, text)
     local ws = {}
-    for w in Bag.Fold(text or ""):gmatch("%S+") do ws[#ws + 1] = w end
+    for w in API.Fold(text or ""):gmatch("%S+") do ws[#ws + 1] = w end
     if #ws == 0 then return list end
     local out = {}
     for _, e in ipairs(list) do
         local name = searchName(e.id)
-        local hay, ok = name and Bag.Fold(name), name ~= nil
+        local hay, ok = name and API.Fold(name), name ~= nil
         for _, w in ipairs(ws) do
             if not ok then break end
             ok = hay:find(w, 1, true) ~= nil
@@ -269,7 +256,7 @@ local function build()
     search:SetScript("OnTextChanged", function(self)
         local text = self:GetText() or ""
         hint:SetShown(text == "")
-        query, offset = Bag.Fold(text), 0
+        query, offset = API.Fold(text), 0
         Bag.Refresh()
     end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)

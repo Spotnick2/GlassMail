@@ -297,6 +297,18 @@ GM.Settings.SetSkin("stock")
 eq(pane._color[4], GM.Skin.PANES.smoked.pane[4], "  and smoked under the stock look")
 GM.Settings.SetSkin("clear")
 
+-- Any case beyond ASCII (#91): the client's folding, names and subjects.
+sent({ to = "Élodie Zoé", subject = "des écailles" })
+search("élodie")
+eq(#T.entries(), 1, "a capital beyond ASCII matches its small letter (API.Fold)")
+search("ÉCAILLES")
+eq(#T.entries(), 1, "  and a small one its capital, in a subject")
+WoW.itemNames[4243] = "Épice rare"
+sent({ to = "Someone Else", subject = "x", items = { { id = 4243, count = 1 } } })
+search("épice")
+eq(#T.entries(), 1, "  and in an item's name")
+search("")
+
 -- The store not ready.
 Store.loaded = false
 Window.Refresh()

@@ -131,6 +131,20 @@ fresh()
 typed("zed alt")
 eq(state(), "Zed Alt [] @7", "the text already one of my characters: nothing more, a longer one beside it")
 eq(Address.Complete("zed al"), "Zed Alt", "  a shorter text: the first in order")
+-- Any case beyond ASCII (#91): the client's folding.
+alt("Player-2-EEE", "Élodie Zoé")
+eq(Address.Complete("élo"), "Élodie Zoé", "a capital beyond ASCII matches its small letter (API.Fold)")
+eq(Address.Complete("ÉLODIE ZO"), "Élodie Zoé", "  any case, the whole typed part")
+eq(Address.Complete("élodie ZOÉ"), nil, "  the whole name in another case: nothing more")
+-- A fold that changes a length (the Kelvin sign, 3 bytes, folds to "k"): the
+-- name's own first bytes are compared, so a completion never highlights from
+-- the middle of what was typed.
+local realFold = C_Intl.FoldCase
+C_Intl.FoldCase = function(s) return (realFold(s):gsub("\226\132\170", "k")) end
+alt("Player-2-KKK", "\226\132\170ara Alt")
+eq(Address.Complete("kar"), nil, "a name its fold shortens: the typed bytes aren't its start, no completion")
+eq(Address.Complete("\226\132\170a"), "\226\132\170ara Alt", "  typed as the name has it: completes")
+C_Intl.FoldCase = realFold
 
 -- Own characters only, as the picker's: never this one, a hidden or unreachable one,
 -- a recent or a guild member.
