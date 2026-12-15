@@ -7,6 +7,15 @@
 -- fill under C_Mail.IsCODEnabled() (COD is off on Forever) and Glass Mail stood
 -- in for it; 71091 put it back (#61). A subject Blizzard wrote is not ours, so
 -- it is left alone: the first of the item and the gold to name the mail keeps it.
+--
+-- When our gold subject goes and an item is still attached (gold, an item, then
+-- the gold set to 0), the subject would be left empty: the money boxes' change
+-- reaches only SendMailFrame_CanSend, never Blizzard's fill, and an empty
+-- subject disables Send (MailFrame.lua:1443). Calling SendMailFrame_Update from
+-- here would have Blizzard's code write SendMailFrame.previousItem from our
+-- tainted call, so instead our subject takes Blizzard's item title itself,
+-- and stays ours (Codex on #90). Blizzard's fill still names every other mail:
+-- an empty subject gets its title before our post-hook runs.
 
 GlassMail = GlassMail or {}
 local GM = GlassMail
@@ -32,11 +41,34 @@ local function goldTitle()
     return str(C_CurrencyInfo.GetCoinText(copper, ", "))
 end
 
--- The subject Glass Mail would give the draft now, or nil.
-function Subject.Wanted()
-    local text = goldTitle()
+-- Blizzard's item title (MailFrame.lua:1301-1308): the first attachment with a
+-- name, "Name (count)" when more than one.
+local function itemTitle()
+    for a = 1, rawget(_G, "ATTACHMENTS_MAX_SEND") or 12 do
+        if HasSendMailItem(a) then
+            local name, _, _, count = GetSendMailItem(a)
+            name = str(name)
+            if name then
+                if API.IsSecret(count) or type(count) ~= "number" then return nil end
+                if count <= 1 then return name end
+                return name .. " (" .. count .. ")"
+            end
+        end
+    end
+    return nil
+end
+
+local function usable(text)
     if not text or text:find("|", 1, true) then return nil end
     return text
+end
+
+-- The subject Glass Mail would give the draft now, or nil: the gold, else the
+-- item title. Only an empty subject or ours is ever written, and Blizzard
+-- fills an empty one with an item first (its update runs before our
+-- post-hook), so the item title in practice replaces our own gold.
+function Subject.Wanted()
+    return usable(goldTitle()) or usable(itemTitle())
 end
 
 local function refresh()

@@ -288,7 +288,8 @@ Send then sent the mail normally, with nothing blocked.
   `C_CurrencyInfo.GetCoinText(11200, ", ")` gave "1 Gold, 12 Silver" (a zero denomination left
   out, no colour codes), sent from the Send Money box (screenshot). **Back on 71091**
   (2026-11-24, read in `wow-ui-source`): the fill is outside the COD check again, only the COD
-  button's enabling under it; S2's item half was removed (#61).
+  button's enabling under it; S2's stand-in for it was removed (#61), keeping only the hand-over
+  from our gold subject to the item title (#90).
 - **Blizzard's right-click clear by code**, `ClickSendMailItemButton(n, true)`: the attachment
   leaves the draft at once, its bag slot unlocked.
 - **A send to the player's own alt**: no confirmation dialog; `MAIL_SEND_SUCCESS` 0.22 s after

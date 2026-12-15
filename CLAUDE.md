@@ -24,8 +24,8 @@ the To box's completion ("S1: completing a name as you type", #42) and the inbox
 released as v0.2.1. **M3 done** (#46: LibMailbox-1.0). **M4** (#50): N2, recall ("N2:
 recall" in docs/PLAN.md, #51), released in v0.3.0; then N1, the bank character ("N1: the bank
 character", probe sessions 7 and 7b, #53), released in v1.0.0. **M4 done**; next is the
-"Later" list. S2 (#59, the subject fill, after client 70959 broke Blizzard's; its item half removed once 71091
-fixed it, #61) and LibGlass r13
+"Later" list. S2 (#59, the subject fill, after client 70959 broke Blizzard's; its stand-in for the item fill removed
+once 71091 fixed it, #61) and LibGlass r13
 are released in v1.1.0; the ruleset from the game's rules, after the 2026-11-20 hotfix hid the
 realm (#74), in v1.1.1; the bank button's memory churn (#82, up to 70 MB of garbage), in v1.1.2.
 Some probe items are still open; FOREVER-PROBE.md's "Still open" table says which
@@ -233,7 +233,9 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
 - **`Subject.lua`**: S2 (#59). The gold sent (`C_CurrencyInfo.GetCoinText`, never a COD amount).
   Items are Blizzard's own fill (`SendMailFrame_Update`); 70959 had put it under
   `C_Mail.IsCODEnabled()` and we stood in for it until 71091 put it back (#61). A subject Blizzard
-  wrote isn't ours: the first of the item and the gold to name the mail keeps it.
+  wrote isn't ours: the first of the item and the gold to name the mail keeps it. Our gold going
+  while an item stays hands our subject to Blizzard's item title (`itemTitle`; the money boxes
+  never reach Blizzard's fill, and an empty subject disables Send).
   Post-hooks only: `SendMailFrame_Update`, `SendMailRadioButton_OnClick`, the three coin boxes'
   and the subject's `OnTextChanged`. Only an empty subject or ours (what the box kept after our
   write) is changed; a key typed makes it the player's. Setting `subjectFill`.

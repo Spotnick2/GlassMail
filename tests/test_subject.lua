@@ -38,7 +38,13 @@ eq(WoW.sendUpdates, before + 1, "  Blizzard's own update still runs")
 clear()
 check(Subject.Wanted() == nil, "an empty draft: nothing wanted")
 WoW.draft.items = { [1] = { id = 2589, count = 5, name = "Linen Cloth" } }
-check(Subject.Wanted() == nil, "an item alone: nothing wanted (Blizzard names it)")
+eq(Subject.Wanted(), "Linen Cloth (5)", "an item alone: Blizzard's title wanted (written only over our own gold, below)")
+WoW.draft.items = { [1] = { id = 2589, count = 1, name = WoW.Secret("name") } }
+eq(Subject.Wanted(), nil, "  a secret name: nothing")
+WoW.draft.items = { [1] = { id = 2589, count = WoW.Secret("count"), name = "Linen Cloth" } }
+eq(Subject.Wanted(), nil, "  a secret count: nothing")
+WoW.draft.items = { [1] = { id = 2589, count = 1, name = "Odd|cffname" } }
+eq(Subject.Wanted(), nil, "  a | in the name: nothing")
 WoW.draft = {}
 attach(1, 2589, 5, "Linen Cloth")
 eq(box:GetText(), "Linen Cloth (5)", "an item: Blizzard's own fill names it, COD off")
@@ -142,6 +148,26 @@ attach(1, 2589, 5, "Linen Cloth")
 eq(box:GetText(), "3 Gold", "gold, then an item: the gold stays (Blizzard leaves a subject it didn't write)")
 detach(1)
 eq(box:GetText(), "3 Gold", "  and the item gone, still the gold")
+
+-- The gold going while an item stays (Codex on #90): the money boxes never
+-- reach Blizzard's fill, and an empty subject disables Send.
+clear()
+WoW.setMoney(30000)
+attach(1, 2589, 5, "Linen Cloth")
+local updates = WoW.sendUpdates
+WoW.setMoney(0)
+eq(WoW.sendUpdates, updates, "(the money change runs no SendMailFrame_Update)")
+eq(box:GetText(), "Linen Cloth (5)", "gold, an item, the gold set to 0: the item's title, not an empty subject")
+check(Subject._test.Ours() ~= nil, "  ours")
+SendMailFrame_Update()
+eq(box:GetText(), "Linen Cloth (5)", "  an update keeps it")
+attach(2, 2592, 1, "Wool Cloth")
+detach(1)
+eq(box:GetText(), "Wool Cloth", "  the first item gone: the next one's title, Blizzard's rule")
+detach(2)
+eq(box:GetText(), "", "  every item gone: cleared")
+WoW.setMoney(20000)
+eq(box:GetText(), "2 Gold", "  gold again: the gold")
 
 -- The send's reset (MailFrame.lua:1422-1428): the subject cleared, the update
 -- (which still sees the gold and fills it), then the coin boxes one by one.

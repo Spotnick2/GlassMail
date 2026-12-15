@@ -1664,8 +1664,14 @@ Stanzilla/WoWUIBugs#903.
 
 **The item half is gone (#61).** Client 1.60.1.71091 (2026-11-24) put Blizzard's fill back outside
 the COD check (`if ( itemCount > 0 )`, then `if ( C_Mail.IsCODEnabled() )` around the COD button
-alone), so `itemTitle` and its tests were removed; the gold half stays. Items are Blizzard's again,
-and the order rule below ("With COD enabled again") is the one that holds. The item rule and the
+alone), so the stand-in went; the gold half stays. Items are Blizzard's again, and the order rule
+below ("With COD enabled again") is the one that holds. One hand-over stays (Codex on #90): our
+gold subject cleared while an item is still attached (gold, an item, then the gold set to 0)
+would leave the subject empty, since the money boxes reach only `SendMailFrame_CanSend`, and an
+empty subject disables Send (`MailFrame.lua:1443`). Calling `SendMailFrame_Update` from our code
+would have Blizzard's write `SendMailFrame.previousItem` from a tainted call, so `Subject.Wanted()`
+is the gold, else Blizzard's item title (`itemTitle`), and our subject takes it and stays ours.
+An empty subject is still Blizzard's to fill (its update runs before our post-hook). The item rule and the
 tests listed below are as built on 70959. The owner also asked for the gold in the subject (Postal's "Wire", "Out for now"
 until now).
 
@@ -1711,7 +1717,8 @@ until now).
   attaches is the one Blizzard gave before 70959 (session 7 measured Fill with it).
 - With COD enabled again (Blizzard's fill back): gold into an empty box, then an item: Blizzard
   overwrites only `""` or its `previousItem`, so the gold stays. Item first, then gold: the box
-  isn't ours, so the item stays. Accepted, not worked around.
+  isn't ours, so the item stays. Accepted, not worked around; the gold then going hands our
+  subject to the item title (above, #90).
 - A send's reset (`SendMailFrame_Reset`: subject `""`, then `SendMailFrame_Update`, then
   `MoneyInputFrame_ResetMoney`, gold, silver and copper cleared one at a time): the update still
   sees the gold and fills it, each coin box's change refreshes with the amount in between, and the
