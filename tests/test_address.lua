@@ -370,6 +370,19 @@ T.ui().search:GetScript("OnEnterPressed")(T.ui().search)
 check(shown(), "Enter with nothing listed does nothing")
 search("")
 eq(T.ui().empty:GetText(), "", "an empty search lists everything again")
+-- Any case beyond ASCII (#91): the client's folding, both ways.
+-- The picker reads its names when it opens: reopened around the friend.
+local function reopen() if shown() then GM.Address.Toggle() end; GM.Address.Toggle() end
+table.insert(WoW.friends, 1, { name = "Élodie Zoé" })
+WoW.friendCount = WoW.friendCount + 1
+reopen()
+search("élodie")
+eq(texts(), "# Friends | Élodie Zoé", "a capital beyond ASCII matches its small letter (API.Fold)")
+search("ZOÉ")
+eq(texts(), "# Friends | Élodie Zoé", "  and a small one its capital")
+table.remove(WoW.friends, 1)
+WoW.friendCount = WoW.friendCount - 1
+reopen()
 
 -- Pooled rows: name -> title -> unused -> name, nothing kept.
 search("bank")

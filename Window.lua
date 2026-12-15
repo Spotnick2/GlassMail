@@ -40,7 +40,7 @@ Window.TRASH_NOTE = "Trash holds the deletes Glass Mail confirmed. One made whil
 local frame, ui            -- built on first open
 local folder = "sent"      -- the first open of a session shows Sent
 local character            -- Inbox: the GUID whose mails are shown, or nil for the characters
-local query = ""           -- lower-cased search text
+local query = ""           -- the search text, folded (API.Fold)
 local offset = 0
 local entries = {}
 local asked = {}           -- itemID -> true: its data was requested this session
@@ -132,11 +132,11 @@ local function matches(ws, fields, items)
     if #ws == 0 then return true end
     local hay = {}
     for _, f in ipairs(fields) do
-        if type(f) == "string" then hay[#hay + 1] = f:lower() end
+        if type(f) == "string" then hay[#hay + 1] = API.Fold(f) end
     end
     for _, it in ipairs(items or {}) do
         local name = itemName(it.id)
-        if name then hay[#hay + 1] = name:lower() end
+        if name then hay[#hay + 1] = API.Fold(name) end
     end
     for _, w in ipairs(ws) do
         local found = false
@@ -544,7 +544,7 @@ function Window.Build()
     search:SetScript("OnTextChanged", function(self)
         local text = self:GetText() or ""
         hint:SetShown(text == "")
-        query, offset = text:lower(), 0
+        query, offset = API.Fold(text), 0
         Window.Refresh()
     end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)

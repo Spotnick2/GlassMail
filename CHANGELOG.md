@@ -5,6 +5,9 @@
 - **Search the item grid.** A search box over the items in the mailbox keeps the ones whose name
   has every word you type. The grid shows 8 rows now, to make room for it; the rest still
   scroll.
+- **Accented letters match in any case** in every search: the item grid, the Glass Mail window
+  and the address book, and in the To box's completion of your characters. "élodie" now finds
+  "Élodie" (it matched only as typed).
 
 ## v1.1.2
 

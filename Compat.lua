@@ -28,6 +28,21 @@ function API.IsSecret(v)
     return issecretvalue ~= nil and issecretvalue(v) == true
 end
 
+-- Text folded for an any-case match (#91): the client's UTF-8 case folding
+-- (C_Intl.FoldCase, locale-independent: "É" and "é" alike, where Lua's lower
+-- folds A-Z only), else lower when it is absent, fails or returns nothing.
+-- A folded string may be longer or shorter than the text: never mix their
+-- byte positions.
+function API.Fold(s)
+    local intl = rawget(_G, "C_Intl")
+    local fold = type(intl) == "table" and intl.FoldCase
+    if fold then
+        local ok, r = pcall(fold, s)
+        if ok and not API.IsSecret(r) and type(r) == "string" then return r end
+    end
+    return s:lower()
+end
+
 -- InCombatLockdown() is still false inside the PLAYER_REGEN_DISABLED handler
 -- (porting guide; seen at the mailbox: our controls stayed live). A handler
 -- of the combat events passes them here first, then asks InCombat(). Every
