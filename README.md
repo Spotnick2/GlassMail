@@ -12,8 +12,9 @@ mail records and a view of what's waiting on your alts, with optional liquid gla
 ## What it does
 
 **Your mailbox, unpacked.** One grid beside the inbox shows every item in your mailbox. Identical
-items are grouped with their total count, so you can spot what you need and click to collect
-every copy. Money, other items and COD mail stay where they are.
+items are grouped with their total count, so you can spot what you need, or type part of its name
+in the search box, and click to collect every copy. Money, other items and COD mail stay where
+they are.
 
 **"Which character did I send that to?"** The Glass Mail window keeps Sent, Inbox and Trash
 records you can search by name, character, subject or item. Open it anywhere with `/gmail mail`.
@@ -49,10 +50,10 @@ AltStable's (v1.11.0 or later) when it has one. A character neither knows yet ap
 in on it with Glass Mail v1.1.1; one on another WoW account, once it has logged in with AltStable
 v1.11.0 or later and synced.
 
-**The subject writes itself.** Attach an item and an empty subject becomes its name and count,
-"Linen Cloth (5)"; send only gold and it reads the amount, "1 Gold, 12 Silver". The game stopped
-doing the first in its 1.60.1.70959 update, and Glass Mail puts it back. A subject you type is
-never changed, and the one Glass Mail wrote goes when its item or gold does.
+**Sending gold? The subject writes itself.** The game names an empty subject after the item you
+attach, "Linen Cloth (5)". Glass Mail does the same for gold: the subject reads the amount,
+"1 Gold, 12 Silver". Whichever comes first names the mail, and if you take the gold back out while
+an item is attached, the subject becomes the item's name. A subject you type is never changed.
 
 **A bank character.** Name one of your characters as the bank for each faction and ruleset, and
 say what goes there on the Bank page of the Glass Mail window (`/gmail bank`): drop an item on it,
@@ -104,7 +105,7 @@ browse your records, or `/gmail help` for every command.
 | `/gmail skin clear` / `smoked` / `stock` | The mailbox's look (with Glass UI, `/gmail skin suite` follows its look again) |
 | `/gmail guides on` / `off` | Under glass, the inbox's empty slots, row lines and "No mail" (on by default) |
 | `/gmail autofill on` / `off` | Start the To box with the last name this character mailed (on by default) |
-| `/gmail subject on` / `off` | Fill an empty subject with the first item or the gold sent (on by default) |
+| `/gmail subject on` / `off` | Fill an empty subject with the gold sent (on by default) |
 | `/gmail bank` | The bank character and what goes to it |
 | `/gmail banknotice on` / `off` | A chat line at the mailbox when items are ready for the bank (on by default) |
 | `/gmail alert on` / `off` | A chat line when new mail comes (on by default) |

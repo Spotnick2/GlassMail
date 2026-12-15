@@ -24,10 +24,11 @@ the To box's completion ("S1: completing a name as you type", #42) and the inbox
 released as v0.2.1. **M3 done** (#46: LibMailbox-1.0). **M4** (#50): N2, recall ("N2:
 recall" in docs/PLAN.md, #51), released in v0.3.0; then N1, the bank character ("N1: the bank
 character", probe sessions 7 and 7b, #53), released in v1.0.0. **M4 done**; next is the
-"Later" list. S2 (#59, the subject fill, after client 70959 broke Blizzard's; its stand-in for the item fill removed
-once 71091 fixed it, #61) and LibGlass r13
+"Later" list. S2 (#59, the subject fill, after client 70959 broke Blizzard's) and LibGlass r13
 are released in v1.1.0; the ruleset from the game's rules, after the 2026-11-20 hotfix hid the
-realm (#74), in v1.1.1; the bank button's memory churn (#82, up to 70 MB of garbage), in v1.1.2.
+realm (#74), in v1.1.1; the bank button's memory churn (#82, up to 70 MB of garbage), in v1.1.2;
+the item grid's search (#88), case folding in every search (#91) and S2's stand-in for Blizzard's
+item fill removed once 71091 fixed it (#61), in v1.2.0.
 Some probe items are still open; FOREVER-PROBE.md's "Still open" table says which
 milestone measures each one, before the feature that depends on it ships.
 
