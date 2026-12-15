@@ -236,7 +236,9 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   write) is changed; a key typed makes it the player's. Setting `subjectFill`.
 - **`Bag.lua`**: I4. Our bag button on the inbox's title bar (left of the window's) toggles a
   glass panel beside `MailFrame` (a child of `InboxFrame`): every non-currency attachment merged
-  by itemID in a fixed pool of 6 x 9 buttons, a row offset. A click is an Ops `items` run
+  by itemID in a fixed pool of 6 x 8 buttons, a row offset, under a search box (item names, every
+  word, plain find, folded by `C_Intl.FoldCase`, else `lower`; an uncached name is loaded once a session
+  and refreshes the grid). A click acts only on the item it was pressed on, and is an Ops `items` run
   (`Ops.TakeItems`: only those items, never money, COD and GM left); the footer's Stop, or the
   item's own button, stops it. Refreshed only while visible.
 - **`Bank.lua`**: N1's frames. A button on the Send tab's title bar (left of the address

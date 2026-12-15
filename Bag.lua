@@ -8,6 +8,12 @@
 -- those are COD, left to the player). A click takes every copy: an Ops run of
 -- kind "items" (Core/Ops.lua), stopped by the footer's Stop or by a click on
 -- that item again.
+-- - The search box under the title keeps the items whose name has every word
+--   typed (plain find, any case through the client's UTF-8 case folding).
+--   A name not cached yet asks RequestLoadItemDataByID once per item per
+--   session, and its load refreshes; until then that item doesn't match.
+--   A click acts only on the item it was pressed on (a refresh may rebind
+--   the button before the release).
 
 GlassMail = GlassMail or {}
 local GM = GlassMail
@@ -16,14 +22,19 @@ local Glass, Skin, Scan, Ops = GM.Glass, GM.Skin, GM.Scan, GM.Ops
 local Bag = {}
 GM.Bag = Bag
 
-local COLS, ROWS, SIZE, GAP = 6, 9, 36, 4
-local PAD, TITLE_H, FOOT_H = 10, 30, 34
+-- MailFrame is 424 high: the title, the search box, 8 rows and the footer.
+local COLS, ROWS, SIZE, GAP = 6, 8, 36, 4
+local PAD, TOP = 10, 58
 local ICON = "Interface\\Icons\\INV_Misc_Bag_08"
 local GLOW = "Interface\\Buttons\\CheckButtonHilight"
+local GREY = "|cff9d9d9d"
 Bag.COLS, Bag.ROWS = COLS, ROWS
 
 local toggle, panel, ui
-local entries, offset = {}, 0   -- offset in rows
+local entries, offset = {}, 0   -- what the grid shows (the search's matches); offset in rows
+local query = ""                -- the search text, folded (Bag.Fold)
+local asked = {}                -- itemID -> true: its data was requested this session
+local pending = false           -- a refresh is queued for the next frame
 
 -- Every non-currency attachment in the loaded inbox, merged by itemID, in
 -- order of first appearance: { id, count, mails, cod }. cod counts the mails
@@ -62,6 +73,47 @@ local function itemName(id)
     local name = C_Item.GetItemNameByID(id)
     if API.IsSecret(name) or type(name) ~= "string" or name == "" then return nil end
     return name
+end
+
+-- The search's name of an item: a miss asks the client to load it, once.
+local function searchName(id)
+    local name = itemName(id)
+    if not name and not asked[id] then
+        asked[id] = true
+        C_Item.RequestLoadItemDataByID(id)
+    end
+    return name
+end
+
+-- Text folded for an any-case match: the client's UTF-8 case folding
+-- (C_Intl.FoldCase: "É" and "é" alike, where Lua's lower is ASCII only), else
+-- lower when it is absent or returns nothing.
+function Bag.Fold(s)
+    local intl = rawget(_G, "C_Intl")
+    local fold = type(intl) == "table" and intl.FoldCase
+    if fold then
+        local ok, r = pcall(fold, s)
+        if ok and not API.IsSecret(r) and type(r) == "string" then return r end
+    end
+    return s:lower()
+end
+
+-- The entries whose item name has every word of the query.
+function Bag.Filter(list, text)
+    local ws = {}
+    for w in Bag.Fold(text or ""):gmatch("%S+") do ws[#ws + 1] = w end
+    if #ws == 0 then return list end
+    local out = {}
+    for _, e in ipairs(list) do
+        local name = searchName(e.id)
+        local hay, ok = name and Bag.Fold(name), name ~= nil
+        for _, w in ipairs(ws) do
+            if not ok then break end
+            ok = hay:find(w, 1, true) ~= nil
+        end
+        if ok then out[#out + 1] = e end
+    end
+    return out
 end
 
 -- The tooltip of a button's item: what a click on it takes.
@@ -105,16 +157,32 @@ local function paint()
         ui.footer:SetText("Taking " .. (itemName(id) or "items"))
         ui.stop:Show()
     else
-        ui.footer:SetText(#entries == 0 and "No items in the mailbox" or "Click an item to take every copy")
+        local text = "Click an item to take every copy"
+        if ui.total == 0 then text = "No items in the mailbox"
+        elseif #entries == 0 then text = "No item matches the search" end
+        ui.footer:SetText(text)
         ui.stop:Hide()
     end
 end
 
 function Bag.Refresh()
     if not (panel and panel:IsVisible()) then return end
-    entries = Bag.Entries(Scan.Inbox())
+    local all = Bag.Entries(Scan.Inbox())
+    ui.total = #all
+    entries = Bag.Filter(all, query)
     offset = math.max(0, math.min(offset, maxOffset()))
     paint()
+end
+
+-- Item loads come in bursts: one refresh a frame.
+local function schedule()
+    if pending or not (panel and panel:IsVisible()) then return end
+    pending = true
+    C_Timer.After(0, function()
+        pending = false
+        local ok, err = pcall(Bag.Refresh)
+        if not ok then API.Fail("bag refresh", err) end
+    end)
 end
 
 local function setOffset(n)
@@ -126,9 +194,20 @@ end
 
 local function onStop(r) GM.OpenAll.Summary(r) end
 
+-- The item under the press. A click fires on release, and a refresh in between
+-- (an item load, an inbox update) can rebind the button: then the click is
+-- dropped rather than taking an item the player never pressed. Only the left
+-- button clicks (the default registration), so only its press is kept: a
+-- right or middle press while left is held would replace it.
+local function press(b, button)
+    if button == "LeftButton" then b.pressed = b.entry and b.entry.id end
+end
+
 local function click(b)
-    local e = b.entry
+    local e, pressed = b.entry, b.pressed
+    b.pressed = nil
     if not e then return end
+    if pressed ~= nil and pressed ~= e.id then return end
     local active = Ops.Items()
     if active then
         if active[e.id] then Ops.Stop("stopped") end
@@ -142,7 +221,7 @@ local function newButton(parent, i)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(SIZE, SIZE)
     local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
-    b:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD + col * (SIZE + GAP), -(TITLE_H + row * (SIZE + GAP)))
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD + col * (SIZE + GAP), -(TOP + row * (SIZE + GAP)))
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints(b)
     b.count = Glass.Font(b, 11, "RIGHT")
@@ -153,6 +232,7 @@ local function newButton(parent, i)
     b.glow:SetAllPoints(b)
     b.glow:Hide()
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnMouseDown", press)
     b:SetScript("OnClick", click)
     b:SetScript("OnEnter", showTip)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -175,6 +255,26 @@ local function build()
     local title = Glass.Font(content, 14, "LEFT")
     title:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -8)
     title:SetText("Items in the mailbox")
+    local search = CreateFrame("EditBox", nil, content)
+    search:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -30)
+    search:SetPoint("TOPRIGHT", content, "TOPRIGHT", -PAD, -30)
+    search:SetHeight(22)
+    search:SetAutoFocus(false)
+    search:SetFontObject("ChatFontNormal")
+    search:SetTextInsets(8, 8, 0, 0)
+    Skin.AddPane(search, "pane")
+    local hint = Glass.Font(search, 12, "LEFT")
+    hint:SetPoint("LEFT", search, "LEFT", 8, 0)
+    hint:SetText(GREY .. "Search items|r")
+    search:SetScript("OnTextChanged", function(self)
+        local text = self:GetText() or ""
+        hint:SetShown(text == "")
+        query, offset = Bag.Fold(text), 0
+        Bag.Refresh()
+    end)
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    ui.search = search
     for i = 1, COLS * ROWS do ui.buttons[i] = newButton(content, i) end
     content:EnableMouseWheel(true)
     content:SetScript("OnMouseWheel", function(_, delta) setOffset(offset - delta) end)
@@ -226,15 +326,20 @@ function Bag.Start()
 end
 
 local events = CreateFrame("Frame")
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, a1, a2)
     API.NoteCombat(event)
+    if event == "ITEM_DATA_LOAD_RESULT" then
+        if asked[a1] and a2 == true and query ~= "" then schedule() end
+        return
+    end
     safeRefresh()
 end)
 API.RegisterEvents(events, { "MAIL_INBOX_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-    "INPUT_DEVICE_INTERFACE_TRANSITION" })
+    "INPUT_DEVICE_INTERFACE_TRANSITION", "ITEM_DATA_LOAD_RESULT" })
 
 GM._test = GM._test or {}
 GM._test.bag = {
     panel = function() return panel end, ui = function() return ui end,
     entries = function() return entries end, offset = function() return offset end, setOffset = setOffset,
+    asked = asked,
 }

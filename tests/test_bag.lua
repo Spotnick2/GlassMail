@@ -53,7 +53,7 @@ check(Bag.toggle and Bag.toggle:GetParent() == InboxFrame, "the Items button is 
 eq(T.panel(), nil, "the panel is built on first use")
 local ownBefore = #GM._test.skin.own
 click(Bag.toggle)
-eq(#GM._test.skin.own, ownBefore + 2, "  its glass and backing join the skin's repaint list (Skin.AddWindow)")
+eq(#GM._test.skin.own, ownBefore + 3, "  its glass, backing and search box join the skin's repaint list")
 eq(GM._test.skin.own[ownBefore + 2].key, "backing", "  a backing under the glass, as the picker's")
 local panel = T.panel()
 check(panel and panel:IsShown(), "the button shows the panel")
@@ -157,6 +157,108 @@ for _, b in ipairs(buttons()) do if b.entry and b.entry.id == ORE then found = b
 check(found and found.glow:IsShown(), "scrolled to it: the ore's button glows")
 click(found)
 eq(Ops.Running(), false, "  and a click on it stops the run")
+
+-- The search ------------------------------------------------------------------------
+local function search(text) T.ui().search:SetText(text) end
+local function ids()
+    local out = {}
+    for _, en in ipairs(T.entries()) do out[#out + 1] = en.id end
+    return table.concat(out, ",")
+end
+WoW.itemNames[FOOD] = "Spiced Wolf Meat"
+WoW.inbox = {
+    { sender = "A", subject = "a", items = { [1] = { id = FOOD, count = 1 } } },
+    { sender = "B", subject = "b", items = { [1] = { id = ORE, count = 2 } } },
+    { sender = "C", subject = "c", items = { [1] = { id = HERB, count = 3 } } },
+}
+WoW.fire("MAIL_INBOX_UPDATE")
+T.setOffset(0)
+eq(ids(), FOOD .. "," .. ORE .. "," .. HERB, "no search: every item")
+local asks = #WoW.itemRequests
+search("ore")
+eq(ids(), tostring(ORE), "a search keeps the items whose name has the word")
+eq(buttons()[1].entry.id, ORE, "  the grid shows them from the first button")
+check(not buttons()[2]:IsShown(), "  and nothing else")
+eq(#WoW.itemRequests, asks + 1, "  an uncached name is asked for once")
+search("or")
+eq(#WoW.itemRequests, asks + 1, "  and not again")
+search("COPPER ore")
+eq(ids(), tostring(ORE), "every word, any case")
+search("wolf ore")
+eq(ids(), "", "  every word must match")
+eq(T.ui().footer:GetText(), "No item matches the search", "  the footer says the search hid everything")
+search("o.e")
+eq(ids(), "", "a plain find, not a pattern")
+search("herb")
+eq(ids(), "", "an uncached name doesn't match")
+WoW.itemNames[HERB] = "Peacebloom Herb"
+WoW.fire("ITEM_DATA_LOAD_RESULT", HERB, true)
+eq(ids(), "", "  its load refreshes a frame later")
+WoW.flushTimers(0)
+eq(ids(), tostring(HERB), "  and then it matches")
+-- Any case beyond ASCII: the client's folding (Codex on #89).
+local SCALE = 9101
+WoW.itemInfo[SCALE] = { maxStack = 20, family = 0 }
+WoW.itemNames[SCALE] = "Écaille de dragon"
+WoW.inbox[#WoW.inbox + 1] = { sender = "D", subject = "d", items = { [1] = { id = SCALE, count = 1 } } }
+WoW.fire("MAIL_INBOX_UPDATE")
+search("écaille")
+eq(ids(), tostring(SCALE), "a capital beyond ASCII matches its small letter (C_Intl.FoldCase)")
+search("ÉCAILLE DRAGON")
+eq(ids(), tostring(SCALE), "  and the other way round")
+WoW.foldCase = false
+search("DRAGON")
+eq(ids(), tostring(SCALE), "FoldCase returning nothing: lower instead, ASCII still any case")
+WoW.foldCase = nil
+
+-- A click acts only on the item it was pressed on (Codex on #89): a load
+-- between press and release puts an earlier match on the pressed button.
+local EARLY, LATE = 9201, 9202
+WoW.itemInfo[EARLY] = { maxStack = 20, family = 0 }
+WoW.itemInfo[LATE] = { maxStack = 20, family = 0 }
+WoW.itemNames[LATE] = "Iron Bar"
+WoW.inbox = {
+    { sender = "A", subject = "a", items = { [1] = { id = EARLY, count = 1 } } },
+    { sender = "B", subject = "b", items = { [1] = { id = LATE, count = 1 } } },
+}
+WoW.fire("MAIL_INBOX_UPDATE")
+search("bar")
+local first = buttons()[1]
+eq(first.entry.id, LATE, "the only cached match on the first button")
+first:GetScript("OnMouseDown")(first, "LeftButton")
+WoW.itemNames[EARLY] = "Bronze Bar"
+WoW.fire("ITEM_DATA_LOAD_RESULT", EARLY, true)
+WoW.flushTimers(0)
+eq(first.entry.id, EARLY, "  a load between press and release rebinds that button")
+first:GetScript("OnMouseDown")(first, "RightButton")
+first:GetScript("OnMouseDown")(first, "MiddleButton")
+click(first)
+eq(Ops.Running(), false, "  the release takes nothing, though a right and a middle press came between (Codex on #89)")
+first:GetScript("OnMouseDown")(first, "LeftButton")
+click(first)
+eq(Ops.Items() and Ops.Items()[EARLY], true, "pressed and released on the same item: it is taken")
+Ops.Stop("stopped")
+-- Scrolled, then a search: back to the first row.
+WoW.inbox = {}
+for i = 1, 100 do
+    WoW.itemInfo[8000 + i] = { maxStack = 20, family = 0 }
+    WoW.itemNames[8000 + i] = "Widget " .. i
+    WoW.inbox[i] = { sender = "S", subject = "w" .. i, items = { [1] = { id = 8000 + i, count = 1 } } }
+end
+search("")
+WoW.fire("MAIL_INBOX_UPDATE")
+T.setOffset(5)
+search("widget")
+eq(T.offset(), 0, "a new search goes back to the first row, though its matches still scroll")
+search("widget 1")
+eq(#T.entries(), 20, "  every word on its own: each name with a 1 in it")
+-- A click on a match takes that item.
+search("widget 42")
+click(buttons()[1])
+eq(Ops.Items()[8042], true, "a click on a match takes that item")
+Ops.Stop("stopped")
+search("")
+eq(#T.entries(), 100, "clearing the search shows every item")
 
 -- The pool and the scroll ---------------------------------------------------------
 local frames = #WoW.frames
