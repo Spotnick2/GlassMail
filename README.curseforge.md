@@ -10,7 +10,7 @@ Auction sales to collect? Materials scattered across a dozen letters? Can't reme
 
 **Open All** has filters for Auction House, system and player mail, and can keep a few bag slots free. Or tick the mails you want (shift-click for a range, ctrl-click for everything from one sender), then open them or send them back in one go.
 
-Beside the inbox, **one grid shows every item in your mailbox**, identical items grouped with their total. Click one to collect every copy. COD and GM mail are always left for you.
+Beside the inbox, **one grid shows every item in your mailbox**, identical items grouped with their total. Search it by name, and click an item to collect every copy. COD and GM mail are always left for you.
 
 ## See what's attached before you open a thing
 
@@ -30,7 +30,7 @@ The Glass Mail window keeps **Sent**, **Inbox** and **Trash** records you can se
 ## Sending, made quicker
 
 - **Your alts are in the address book**: the characters that can receive mail from the one you're on, recent recipients, friends and guildmates, each in their class colour. With **AltStable**, your characters on your other WoW accounts too.
-- **The subject writes itself**: attach an item and an empty subject becomes "Linen Cloth (5)"; send only gold and it reads the amount. A subject you type is never changed.
+- **Sending gold? The subject writes itself**: an empty subject reads the amount, "1 Gold, 12 Silver", the way the game already names a mail after its item. Glass Mail never changes a subject you type.
 - **A bank character**: say what goes to your bank alt and how many to keep. At the mailbox, the bank button fills the mail with what's ready; when a stack must be split to keep exactly that many, a first click prepares it and a second fills the mail. You check it and press Send: Glass Mail never sends anything itself.
 
 ![Writing a letter in glass: dark stationery, light text](https://media.forgecdn.net/attachments/2050/784/send-png.png)
@@ -41,9 +41,11 @@ Choose clear glass, smoked glass or Blizzard's original look, or let **Glass UI*
 
 Nothing piles up: names you stop mailing, alts you stop playing and old records are forgotten after 30 days of play (your choice), and a mail leaves the records when it would have expired.
 
-## New in v1.1.2
+## New in v1.2.0
 
-**Far less memory.** With a bank character set, Glass Mail used to recheck its bank button on every item load, item lock and cursor change, even far from a mailbox, which could make it look like the addon using the most memory. It now checks only while you're on the Send tab, and its regular recheck there runs only when the draft changed.
+- **Search the item grid**: type part of a name and the grid keeps only the items that match.
+- **Accented letters match in any case** in every search, and when the To box completes one of your characters' names: "élodie" finds "Élodie".
+- **The game names mail after its item again**, so Glass Mail now fills the subject for gold only.
 
 ## Getting started
 
