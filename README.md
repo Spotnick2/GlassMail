@@ -53,7 +53,8 @@ v1.11.0 or later and synced.
 **Sending gold? The subject writes itself.** The game names an empty subject after the item you
 attach, "Linen Cloth (5)". Glass Mail does the same for gold: the subject reads the amount,
 "1 Gold, 12 Silver". Whichever comes first names the mail, and if you take the gold back out while
-an item is attached, the subject becomes the item's name. A subject you type is never changed.
+an item is attached, the subject becomes the item's name. Glass Mail never changes
+a subject you type.
 
 **A bank character.** Name one of your characters as the bank for each faction and ruleset, and
 say what goes there on the Bank page of the Glass Mail window (`/gmail bank`): drop an item on it,

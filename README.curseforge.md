@@ -30,7 +30,7 @@ The Glass Mail window keeps **Sent**, **Inbox** and **Trash** records you can se
 ## Sending, made quicker
 
 - **Your alts are in the address book**: the characters that can receive mail from the one you're on, recent recipients, friends and guildmates, each in their class colour. With **AltStable**, your characters on your other WoW accounts too.
-- **Sending gold? The subject writes itself**: an empty subject reads the amount, "1 Gold, 12 Silver", the way the game already names a mail after its item. A subject you type is never changed.
+- **Sending gold? The subject writes itself**: an empty subject reads the amount, "1 Gold, 12 Silver", the way the game already names a mail after its item. Glass Mail never changes a subject you type.
 - **A bank character**: say what goes to your bank alt and how many to keep. At the mailbox, the bank button fills the mail with what's ready; when a stack must be split to keep exactly that many, a first click prepares it and a second fills the mail. You check it and press Send: Glass Mail never sends anything itself.
 
 ![Writing a letter in glass: dark stationery, light text](https://media.forgecdn.net/attachments/2050/784/send-png.png)
