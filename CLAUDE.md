@@ -127,15 +127,18 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   lowest) and whether an item fits (`Loot.Fits`: unlocked partial stacks, a specialty bag of its
   family, general slots above `keepFree`; unknown when not cached). Bags 0-4.
 - **`Core\Ops.lua`**: the one owner of mail actions. One run, one attempt at a time, confirmed only
-  from the inbox: the fingerprint's count fell by one and its residual's rose by one (or, for a
-  mail its last take empties, the loaded count fell by one instead: removed; a mail with letter
-  text can stay, empty). 5 s unconfirmed stops as
-  uncertain. Foreign mail calls (post-hooks), the mailbox closing, combat and an input-mode change
+  from the inbox: for a take, exactly one mail fewer has the acted-on one's header (sender, subject,
+  money, COD, returned, number of attachments), whatever else changed (#94: two emptied sales of one
+  item look alike, and a late removal, a link loading or an arrival stalled the older, stricter
+  rule); for a Return / Delete, its fingerprint and the loaded count each fell by one. 5 s
+  unconfirmed stops as uncertain, 10 s of `IsCommandPending` before a dispatch stops too, and when
+  only loading mail is left the run looks again for 5 s. `/gmail debug on` traces all of it. Foreign mail calls (post-hooks), the mailbox closing, combat and an input-mode change
   stop the run, and so does a letter being opened: nothing runs while one is open (Blizzard keeps it
   as a bare index; a removal above it would shift it). Open All takes twins (no remembered target);
   a remembered target (the selection, a Return / Delete) needs one match, and waits for every mail
   to load (5 s at most; our controls stay disabled meanwhile). Run kinds: `openall`,
-  `selected` (its targets move to their residuals), `items` (I4: `opts.items`, only those items,
+  `selected` (a target moves to its residual only when no mail looked like that before the take and
+  exactly one does after, and never for its last loot; else it is dropped), `items` (I4: `opts.items`, only those items,
   never money; an unresolved mail is `loading`), `return`, `delete`; `Ops.Watch` repaints
   every control when a run starts or stops. A `SendMail` is a foreign call too.
 - **`Core\Store.lua`**: M2's saved memory in `GlassMailDB`: `version`, the play-day clock

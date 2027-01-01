@@ -1,17 +1,21 @@
 -- Core/Ops.lua: the one owner of every mail action this addon takes.
 --
 -- One run at a time (PR 3: Open All), one attempt at a time. Each attempt
--- records the fingerprint it acts on and the residual it expects, and is
--- confirmed only from the inbox (MAIL_SUCCESS carries no itemID, session 3):
--- the acted-on fingerprint's count fell by one AND its residual's count rose
--- by one, or, for a mail the take empties, the loaded count fell by one (it
--- was removed) instead. Anything else is still pending; 5 s without a confirmation stops the
--- run as uncertain, never a blind retry.
+-- is confirmed only from the inbox (MAIL_SUCCESS carries no itemID, session 3):
+-- - a take: the headers like the acted-on mail's (sender, subject, money, COD,
+--   returned, number of attachments) are exactly one fewer. Nothing else is
+--   asked (#94): two emptied sales of the same item look alike, the server
+--   removes an emptied mail late or at once, and links load when they like;
+-- - a Return or Delete: its fingerprint and the loaded count, each one fewer.
+-- Anything else is still pending; 5 s without a confirmation stops the run as
+-- uncertain, never a blind retry. Every other wait has a bound too.
 --
 -- Open All has no remembered target: each dispatch takes the mail that a
 -- fresh scan finds eligible now, so identical mails (twins) are fine here.
 -- Remembered targets (the selection, a Return or Delete) are acted on only
--- when exactly one mail has their fingerprint.
+-- when exactly one mail has their fingerprint. That a take is confirmed doesn't
+-- say which mail is which: a selected mail is followed to what the take left
+-- of it only when nothing looked like that before and one mail does after.
 --
 -- Nothing is dispatched while a letter is open: Blizzard keeps the open
 -- letter as a bare inbox index (InboxFrame.openMailID), re-read on every
@@ -29,6 +33,8 @@ GM.Ops = Ops
 
 Ops.MIN_DELAY = 0.15   -- between commands, as Blizzard's Open All (OPEN_ALL_MAIL_MIN_DELAY)
 Ops.TIMEOUT = 5        -- an attempt not confirmed by then: uncertain
+Ops.PENDING_TIMEOUT = 10   -- a mail command still pending after that: stop (a send's answer took 15 s once)
+Ops.RESCAN = 0.25      -- between two looks at mail still loading, when nothing else is left
 Ops.BAG_WAIT = 1       -- after an item, wait for the bags to update, at most this long
 local MAILBOX = 17     -- Enum.PlayerInteractionType.MailInfo (session 1)
 
@@ -86,6 +92,7 @@ end
 local function finish(reason)
     if not run then return end
     local r = run
+    if API.debug then API.Debug(r.kind .. " run ended: " .. tostring(reason)) end
     run = nil
     driver:Hide()
     if TAKING[r.kind] then
@@ -111,6 +118,7 @@ local function start(kind, opts, onStop, onChange)
     if run or InputUtil.IsGamepadUIEnabled() or Ops.LetterOpen() then return false end
     run = { kind = kind, opts = opts, stats = { money = 0, items = 0, units = 0, failed = 0 },
         lastDispatch = -math.huge, onStop = onStop, onChange = onChange }
+    if opts.failed then opts.failedCurrency = {} end
     if TAKING[kind] then C_Mail.SetOpeningAll(true) end
     driver:Show()
     notify()
@@ -127,7 +135,8 @@ end
 
 -- Take from the selected mails only (a set of fingerprints, copied): no type
 -- filter, COD and GM still left, keepFree kept. Each confirmed take moves its
--- target to the residual, onChange(from, to) (to nil: the mail was removed);
+-- target to what it left, onChange(from, to) (to nil: emptied, or it can't be
+-- told from another mail);
 -- onStop's run.opts.only is what is left of the selection.
 function Ops.OpenSelected(fps, opts, onStop, onChange)
     local only = {}
@@ -171,6 +180,18 @@ local function call(fn, ...)
     return ok
 end
 
+-- How many of the scan's mails have this one's header: what a take changes
+-- (the money, or the number of attachments), and no link, which may load at
+-- any time. Only for a scan whose headers were all read.
+local function sameHeader(snap, m)
+    local n = 0
+    for _, o in ipairs(snap.mails) do
+        if o.sender == m.sender and o.subject == m.subject and o.money == m.money and o.cod == m.cod
+            and o.wasReturned == m.wasReturned and (o.itemCount or 0) == (m.itemCount or 0) then n = n + 1 end
+    end
+    return n
+end
+
 -- A Return or Delete: the one current match, its rule checked again now.
 local function dispatchAct(t, snap)
     local fp = run.opts.target
@@ -178,30 +199,45 @@ local function dispatchAct(t, snap)
     local m
     for _, mail in ipairs(snap.mails) do if mail.fp == fp then m = mail end end
     if Ops.RowAction(m) ~= run.kind then return finish("mail changed") end
-    run.attempt = { fp = fp, kind = run.kind, mayVanish = true, before = 1, residualBefore = 0,
-        loaded = snap.loaded, deadline = t + Ops.TIMEOUT }
+    run.attempt = { fp = fp, kind = run.kind, before = 1, loaded = snap.loaded, deadline = t + Ops.TIMEOUT }
     run.lastDispatch = t
+    if API.debug then API.Debug(run.kind .. " mail " .. m.index .. " of " .. snap.loaded) end
     if not call(run.kind == "return" and "ReturnInboxItem" or "DeleteInboxItem", m.index) then finish("error") end
 end
 
 local function dispatch(t)
     if InputUtil.IsGamepadUIEnabled() then return finish("input mode changed") end
     if Ops.LetterOpen() then return finish("a letter was opened") end
-    if C_Mail.IsCommandPending() or t - run.lastDispatch < Ops.MIN_DELAY then return end
+    if C_Mail.IsCommandPending() then
+        if not run.pending then
+            run.pending = t
+            API.Debug("waiting: a mail command is pending")
+        elseif t - run.pending > Ops.PENDING_TIMEOUT then
+            finish("the mail server isn't answering")
+        end
+        return
+    end
+    if run.pending then
+        if API.debug then API.Debug(("no command pending after %.1f s"):format(t - run.pending)) end
+        run.pending = nil
+    end
+    if t - run.lastDispatch < Ops.MIN_DELAY then return end
     if run.bagWait and not run.bagSeen and t - run.bagWait < Ops.BAG_WAIT then return end
     run.bagWait = nil
+    if run.nextScan and t < run.nextScan then return end
+    run.nextScan = nil
     local snap, bags = Scan.Inbox(), Loot.Bags()
     local only = run.opts.only
-    if run.opts.target or only then
-        -- A remembered target waits for the whole inbox: a mail still loading
-        -- may be its twin, and nothing is confirmed until it loads. Bounded.
-        if not snap.resolved then
-            run.loading = run.loading or t
-            if t - run.loading > Ops.TIMEOUT then return finish("mail still loading") end
-            return
-        end
-        run.loading = nil
+    -- A remembered target waits for the whole inbox: a mail still loading may
+    -- be its twin. Any take waits for every header: they confirm it. Bounded.
+    local readable = snap.headers
+    if run.opts.target or only then readable = snap.resolved end
+    if not readable then
+        run.loading = run.loading or t
+        if t - run.loading > Ops.TIMEOUT then return finish("mail still loading") end
+        return
     end
+    run.loading = nil
     if run.opts.target then return dispatchAct(t, snap) end
     if only then
         -- A target that is gone, or now has a twin, leaves the selection.
@@ -211,20 +247,38 @@ local function dispatch(t)
         end
     end
     local action = Loot.Next(snap, bags, run.opts)
-    if not action then return finish("done") end
-    local m, counts = action.mail, Scan.Count(snap)
+    if not action then
+        -- Only mail (or an item's facts) still loading is left: look again for
+        -- a while. Its own clock: run.loading restarts at every readable scan.
+        run.idle = run.idle or t
+        if t - run.idle > Ops.TIMEOUT or (Loot.Tally(snap, bags, run.opts).loading or 0) == 0 then
+            return finish("done")
+        end
+        run.nextScan = t + Ops.RESCAN
+        return
+    end
+    run.idle = nil
+    local m = action.mail
     local count
     for _, it in ipairs(m.items) do
         if action.kind == "item" and it.slot == action.slot then count = it.count end
     end
-    local residual, mayVanish = Scan.Residual(m, action.kind, action.slot)
-    run.attempt = { fp = m.fp, kind = action.kind, itemID = action.itemID, count = count, money = m.money,
-        residual = residual,
-        mayVanish = mayVanish,
-        before = counts[m.fp] or 0, residualBefore = counts[residual] or 0, loaded = snap.loaded,
-        deadline = t + Ops.TIMEOUT }
+    run.attempt = { mail = m, fp = m.fp, kind = action.kind, itemID = action.itemID, isCurrency = action.isCurrency,
+        count = count, money = m.money, before = sameHeader(snap, m), deadline = t + Ops.TIMEOUT }
+    if only then
+        -- What the take should leave, to follow the target: not for its last
+        -- loot (an empty letter like it may be another mail), nor when a mail
+        -- already looks like that.
+        local last = (action.kind == "money") and #m.items == 0 or (action.kind == "item" and #m.items == 1 and m.money == 0)
+        local residual = not last and Scan.Residual(m, action.kind, action.slot) or nil
+        if residual and not Scan.Count(snap)[residual] then run.attempt.residual = residual end
+    end
     run.bagSeen = false
     run.lastDispatch = t
+    if API.debug then
+        API.Debug(("take %s from mail %d of %d%s, %d like it"):format(action.kind, m.index, snap.loaded,
+            action.slot and (", slot " .. action.slot) or "", run.attempt.before))
+    end
     local ok
     if action.kind == "money" then ok = call("TakeInboxMoney", m.index)
     else ok = call("TakeInboxItem", m.index, action.slot) end
@@ -236,18 +290,24 @@ local function resolve()
     local a = run and run.attempt
     if not a then return end
     local snap = Scan.Inbox()
-    if not snap.resolved then return end   -- a mail still loading confirms nothing
-    local counts = Scan.Count(snap)
-    if (counts[a.fp] or 0) ~= a.before - 1 then return end
-    local stayed = a.residual ~= nil and (counts[a.residual] or 0) == a.residualBefore + 1
-    local removed = a.mayVanish and snap.loaded == a.loaded - 1
-    if not (stayed or removed) then return end
+    if a.kind == "return" or a.kind == "delete" then
+        if not snap.resolved then return end   -- a mail still loading confirms nothing
+        if (Scan.Count(snap)[a.fp] or 0) ~= a.before - 1 or snap.loaded ~= a.loaded - 1 then return end
+        run.attempt = nil
+        return finish("done")
+    end
+    local after = snap.headers and sameHeader(snap, a.mail)
+    if API.debug then
+        API.Debug(("inbox update: %s like it, was %d; %d loaded"):format(tostring(after or "unreadable"), a.before,
+            snap.loaded))
+    end
+    if after ~= a.before - 1 then return end
     run.attempt = nil
-    if a.kind == "return" or a.kind == "delete" then return finish("done") end
-    local only = run.opts.only
-    if only and only[a.fp] then
+    local only, left = run.opts.only, nil
+    if only then
         only[a.fp] = nil
-        if stayed then only[a.residual] = true end
+        if a.residual and snap.resolved and Scan.Count(snap)[a.residual] == 1 then left = a.residual end
+        if left then only[left] = true end
     end
     if a.kind == "money" then
         run.stats.money = run.stats.money + a.money
@@ -258,7 +318,7 @@ local function resolve()
         run.bagWait = now()
     end
     if run.onChange then
-        local ok, err = pcall(run.onChange, a.fp, stayed and a.residual or nil)
+        local ok, err = pcall(run.onChange, a.fp, left)
         if not ok then API.Fail("ops onChange", err) end
     end
 end
@@ -282,6 +342,7 @@ local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event, arg1)
     if not run then return end
     if event == "MAIL_INBOX_UPDATE" then
+        run.nextScan = nil
         local ok, err = pcall(resolve)
         if not ok then API.Fail("ops resolve", err); finish("error") end
     elseif event == "MAIL_FAILED" then
@@ -289,8 +350,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if not a then return end
         run.attempt = nil
         if a.kind == "item" and arg1 ~= nil then
-            -- That item is skipped for the rest of the run, as Blizzard's Open All does.
-            run.opts.failed[arg1] = true
+            -- What was tried is skipped for the rest of the run, as Blizzard's
+            -- Open All does; a currency's ID isn't an item's.
+            run.opts[a.isCurrency and "failedCurrency" or "failed"][a.itemID] = true
             run.stats.failed = run.stats.failed + 1
         elseif a.kind == "item" then
             finish("uncertain")
@@ -305,10 +367,13 @@ events:SetScript("OnEvent", function(_, event, arg1)
         finish("combat")
     elseif event == "INPUT_DEVICE_INTERFACE_TRANSITION" then
         finish("input mode changed")
+    else
+        API.Debug(event)   -- a stranger's gold (#66): traced, not handled yet
     end
 end)
 API.RegisterEvents(events, { "MAIL_INBOX_UPDATE", "MAIL_FAILED", "BAG_UPDATE_DELAYED",
-    "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "PLAYER_REGEN_DISABLED", "INPUT_DEVICE_INTERFACE_TRANSITION" })
+    "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "PLAYER_REGEN_DISABLED", "INPUT_DEVICE_INTERFACE_TRANSITION",
+    "SECURE_TRANSFER_CONFIRM_TAKE_MAIL_MONEY", "MAIL_OPEN_ALL_CANCELED" })
 
 -- Any mail action that isn't ours, while a run is active, ends the run: the
 -- player, Blizzard's own Open All, or another addon now owns the inbox. A
