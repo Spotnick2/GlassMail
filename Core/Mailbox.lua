@@ -23,10 +23,13 @@ local function ready() return LM ~= nil and LM.Ready() end
 -- The scan when the library can't be used: unknown, never "empty".
 local function unreadable() return { loaded = 0, total = 0, mails = {}, resolved = false, headers = false } end
 
--- The loaded inbox: { loaded, total, mails, resolved, headers } (LM.ScanInbox).
+-- The loaded inbox: { loaded, total, mails, resolved, headers } (LM.ScanInbox),
+-- and `time`, when it was read (GetTime).
 function Scan.Inbox()
     if not ready() then return unreadable() end
-    return LM.ScanInbox()
+    local snap = LM.ScanInbox()
+    snap.time = GetTime()
+    return snap
 end
 
 -- { [fp] = n } over the resolved mails.

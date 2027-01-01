@@ -89,7 +89,7 @@ WoW.ctrl = false
 eq(keys(Sel.Get()), "1=true,2=true,3=true,4=true", "ctrl: the sender's mail")
 eq(fired, 7, "  one call")
 
--- Only unique, resolved mail.
+-- Only resolved mail; a twin the player didn't tick takes the tick away.
 table.insert(WoW.inbox, hello(3))
 WoW.fire("MAIL_INBOX_UPDATE")
 eq(keys(Sel.Get()), "1=true,2=true,4=true", "a selected mail gains a twin: it drops out")

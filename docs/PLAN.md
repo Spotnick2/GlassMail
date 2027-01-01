@@ -39,9 +39,16 @@ review's main corrections are listed at the end.
     *link* × count. It leaves out `daysLeft`.
   - A missing link makes the fingerprint unresolved: nothing is dispatched against that mail, and
     no scan containing it confirms anything.
-  - A remembered target (a selection, a residual) is acted on only when exactly one mail matches.
+  - A remembered target (a selection, a residual) is acted on only when it is found for sure.
     Two identical mails are not interchangeable: expiry, read state, letter text and variants can
-    differ. A twin's checkbox is disabled.
+    differ. Until #95 a twin's checkbox was disabled; see "Identical mails" below.
+  - **Identical mails (#95, `Core/Picks.lua`).** A tick is a fingerprint, a place among its twins
+    in inbox order, and the `daysLeft` at each place. Some of a group ticked: kept only while the
+    group has the same size and every place aged alike, by no more than the time passed. All
+    ticked: kept while the group doesn't grow. Our own confirmed action takes its place out.
+    Anything else unticks the group. So do a twin's last 10 minutes (some ticked). Left open on purpose: twins that expire within 1.7 s of each
+    other, and someone else's changes that shift every place by less than the time since the last
+    change; the cost is an identical mail opened or returned in place of the ticked one.
 - **`Core/Ops.lua`, the one operation owner** for Open All, Open selected, Return selected and the
   row icons.
   - **Foreign calls.** `TakeInboxItem`, `TakeInboxMoney`, `AutoLootMailItem`, `ReturnInboxItem`
@@ -108,8 +115,8 @@ review's main corrections are listed at the end.
     already sent can't be recalled; Blizzard's own Open All and shift-click leave the same window,
     and a stock row click is never blocked. Closing the letter from our code is worse (its OnHide
     deletes by a possibly stale index).
-  - **Row icons need a unique fingerprint**, as the checkboxes do: a twin can shift into the
-    clicked index before the paced dispatch.
+  - **Row icons find their mail again** at the click and at the paced dispatch, as the checkboxes
+    do: a twin can shift into the clicked index. Delete needs a unique mail.
   - **During Open (n) the run owns the selection:** its targets move to their residuals inside
     Ops, and the checkboxes show that live set, because Blizzard's `InboxFrame:Update` runs before
     Ops confirms on the same `MAIL_INBOX_UPDATE`. What is left becomes the selection at the end.

@@ -3,9 +3,11 @@
 --
 -- Each inbox row gets a checkbox and a Return / Delete icon at its bottom
 -- right, under the expiry (Blizzard's subject is narrowed to make room; the
--- full subject is in the tooltip). The selection is a set of fingerprints for
--- this mailbox visit. A mail can be ticked, and its icon used, only while no
--- other mail has its fingerprint: there is no stable mail ID (CLAUDE.md).
+-- full subject is in the tooltip). The selection is a Core/Picks.lua set for
+-- this mailbox visit: there is no stable mail ID (CLAUDE.md), so an identical
+-- mail is ticked by its place among its twins, and the row ticked is the one
+-- acted on. Only Delete refuses an identical mail: the letters may differ, and
+-- reading one to compare marks it read.
 -- Every action goes through Core/Ops.lua. The bar above the rows offers
 -- Open (n), Return next (n left) (one click per mail: several returns in a
 -- row are unmeasured, FOREVER-PROBE session 5) and Clear.
@@ -26,7 +28,7 @@
 GlassMail = GlassMail or {}
 local GM = GlassMail
 local API = GM.API
-local Scan, Ops, Recall, Store = GM.Scan, GM.Ops, GM.Recall, GM.Store
+local Scan, Ops, Picks, Recall, Store = GM.Scan, GM.Ops, GM.Picks, GM.Recall, GM.Store
 local say = API.Print
 local Inbox = {}
 GM.Inbox = Inbox
@@ -39,7 +41,7 @@ local SUBJECT_WIDTH = 204    -- Blizzard's 248 (MailFrame.xml:43), less our two 
 local RETURN_ICON = "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up"
 local DELETE_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
 local LOADING = "Loading..."
-local TWIN = "Identical to another mail: use the row itself"
+local TWIN = "Identical to another mail, but their letters may differ: open it to delete it"
 local WAITING = "Waiting for mail to load"
 local AMBER = { 1, 0.7, 0.28 }
 local TINT_ALPHA = 0.16
@@ -50,10 +52,10 @@ local NOTICE_Y = -34
 Inbox.RECALL_SURE = "Glass Mail: you asked to send this back"
 Inbox.RECALL_POSSIBLE = "Glass Mail: this could be a mail you asked to send back. Check it before returning it."
 
-local rows = {}              -- [i] = { check, icon, tint, fp, action, why, recall }
+local rows = {}              -- [i] = { check, icon, tint, fp, index, action, loading, twin, recall }
 local rowOf = {}             -- Blizzard's MailItemNButton -> i (our table, nothing written on theirs)
-local selected = {}          -- fingerprint -> true
-local anchor                 -- the last plainly clicked fingerprint, for shift ranges
+local selected = {}          -- a Core/Picks.lua set
+local anchor = {}            -- another: the last plainly clicked mail, for shift ranges
 local bar                    -- { frame, open, ret, clear }
 local notice                 -- { frame, text, ret, fp }: N2's strip under the mail window
 local itemLines = {}         -- [inbox index] = the tooltip's attachment lines, until the next update
@@ -80,31 +82,18 @@ local function public()
     return live()
 end
 
-local function size(set)
-    local n = 0
-    for _ in pairs(set) do n = n + 1 end
-    return n
-end
-
-local function unique(m) return m ~= nil and m.fp ~= nil and counts[m.fp] == 1 end
-
--- The mails of snapshot s (with its counts c) that are in set and have no
--- twin, as { [inbox index] = true }, and their indices as a key ("2,5").
-local function picked(s, c, set)
-    local out, keys = {}, {}
-    for _, m in ipairs(s.mails) do
-        if m.fp and c[m.fp] == 1 and set[m.fp] then
-            out[m.index] = true
-            keys[#keys + 1] = m.index
-        end
-    end
-    return out, table.concat(keys, ",")
+-- The ticked mails' indices as a key ("2,5").
+local function pickedKey()
+    local _, list = Picks.Indices(public(), snap)
+    local keys = {}
+    for i, m in ipairs(list) do keys[i] = m.index end
+    return table.concat(keys, ",")
 end
 
 -- Tell the OnChange listeners, once, when what Selection.Get returns changed.
 local function report()
     if #listeners == 0 then return end
-    local _, key = picked(snap, counts, public())
+    local key = pickedKey()
     if key == reported then return end
     reported = key
     for _, fn in ipairs(listeners) do
@@ -116,8 +105,8 @@ end
 -- The selected mails Blizzard would return, in inbox order.
 local function returnable()
     local list = {}
-    for _, m in ipairs(snap.mails) do
-        if unique(m) and selected[m.fp] and Ops.RowAction(m) == "return" then list[#list + 1] = m end
+    for _, m in ipairs((select(2, Picks.Indices(selected, snap)))) do
+        if Ops.RowAction(m) == "return" then list[#list + 1] = m end
     end
     return list
 end
@@ -166,23 +155,23 @@ local function refresh()
     snap = Scan.Inbox()
     counts = Scan.Count(snap)
     local recalls = Recall.Inbox(snap, counts)
-    -- Outside the selection's own run, a selected mail that is gone or now has
-    -- a twin leaves the selection. Not while a mail is loading: its
-    -- fingerprint isn't counted yet.
-    if Ops.Kind() ~= "selected" and snap.resolved then
-        for fp in pairs(selected) do
-            if counts[fp] ~= 1 then selected[fp] = nil end
-        end
+    -- The selection follows the inbox, except during its own run (Ops' targets)
+    -- and while an action isn't confirmed: Blizzard's refresh runs before Ops on
+    -- the same update, and the action's own mail must be taken out first.
+    if Ops.Kind() ~= "selected" and not Ops.Pending() then
+        Picks.Settle(selected, snap)
+        Picks.Settle(anchor, snap)
     end
     local byIndex = {}
     for _, m in ipairs(snap.mails) do byIndex[m.index] = m end
     local page = InboxFrame.pageNum or 1
-    local set, letter = live(), Ops.LetterOpen()
+    local ticks, letter = Picks.Indices(live(), snap), Ops.LetterOpen()
     local idle = not busy() and not letter
     local ready = idle and snap.resolved   -- an action waits for the whole inbox (Ops)
     for i, row in ipairs(rows) do
         local m = byIndex[(page - 1) * ROWS + i]
-        row.fp, row.action, row.why = m and m.fp, nil, nil
+        row.fp, row.index, row.action = m and m.fp, m and m.index, nil
+        row.loading, row.twin = m ~= nil and (not m.fp or Picks.Unsure(snap, m)), false
         row.recall = m and recalls.rows[m.index] or nil
         if row.recall then
             local c = row.recall == "sure" and GM.Suite.AccentColor() or AMBER
@@ -193,19 +182,18 @@ local function refresh()
             row.check:Hide()
             row.icon:Hide()
         else
-            local one = unique(m)
-            if not m.fp then row.why = LOADING elseif not one then row.why = TWIN end
             row.check:Show()
-            row.check:SetChecked(one and set[m.fp] == true)
-            row.check:SetEnabled(one and idle)
+            row.check:SetChecked(ticks[m.index] == true)
+            row.check:SetEnabled(not row.loading and idle)
             row.action = m.fp and Ops.RowAction(m) or nil
+            row.twin = row.action == "delete" and counts[m.fp] > 1
             row.icon:SetShown(row.action ~= nil)
             if row.action then
                 local file = row.action == "return" and RETURN_ICON or DELETE_ICON
                 row.icon:SetNormalTexture(file)
                 row.icon:SetDisabledTexture(file)   -- greyed: a Button has no disabled look of its own
                 row.icon:GetDisabledTexture():SetDesaturated(true)
-                row.icon:SetEnabled(one and ready)
+                row.icon:SetEnabled(ready and not row.twin)
             end
         end
     end
@@ -217,7 +205,7 @@ local function refresh()
         bar.open:SetText("Stop")
         bar.open:Enable()
     else
-        bar.open:SetText("Open (" .. size(selected) .. ")")
+        bar.open:SetText("Open (" .. Picks.Size(selected) .. ")")
         bar.open:SetEnabled(ready and next(selected) ~= nil)
     end
     local n = #returnable()
@@ -228,48 +216,63 @@ local function refresh()
     report()
 end
 
-local function mailOf(fp)
-    for k, m in ipairs(snap.mails) do
-        if m.fp == fp then return m, k end
+-- The mail a row was painted with, found again in a fresh scan as a tick is,
+-- and its position there; nil when it is gone or can't be told from a twin
+-- (nothing is done then).
+local function mailOf(row)
+    local painted = {}
+    for _, m in ipairs(snap.mails) do
+        if m.fp and m.index == row.index then Picks.Tick(painted, snap, m, true) end
     end
+    refresh()
+    local found = select(2, Picks.Indices(painted, snap))
+    if #found ~= 1 then return nil end
+    for k, m in ipairs(snap.mails) do if m == found[1] then return m, k end end
 end
 
 -- Plain click toggles; shift adds every eligible mail from the anchor to this
 -- one (inbox order, across pages); ctrl adds every eligible mail from the
 -- same sender.
 local function onCheck(i)
-    local row = rows[i]
-    local m = row.fp and mailOf(row.fp)
-    if busy() or Ops.LetterOpen() or not unique(m) then return refresh() end
-    local from = anchor and select(2, mailOf(anchor))
-    if IsShiftKeyDown() and from and unique(snap.mails[from]) then
-        local _, to = mailOf(m.fp)
+    local m, to = mailOf(rows[i])
+    if busy() or Ops.LetterOpen() or not m then return refresh() end
+    local start, from = select(2, Picks.Indices(anchor, snap))[1], nil
+    for k, other in ipairs(snap.mails) do if other == start then from = k end end
+    if IsShiftKeyDown() and from then
         if from > to then from, to = to, from end
-        for k = from, to do
-            if unique(snap.mails[k]) then selected[snap.mails[k].fp] = true end
-        end
+        for k = from, to do Picks.Tick(selected, snap, snap.mails[k], true) end
     elseif IsControlKeyDown() then
         for _, other in ipairs(snap.mails) do
-            if unique(other) and other.sender == m.sender then selected[other.fp] = true end
+            if other.sender == m.sender then Picks.Tick(selected, snap, other, true) end
         end
     else
-        selected[m.fp] = not selected[m.fp] or nil
-        anchor = m.fp
+        Picks.Tick(selected, snap, m, not Picks.Indices(selected, snap)[m.index])
+        anchor = {}
+        Picks.Tick(anchor, snap, m, true)
     end
     refresh()
 end
 
-local function act(kind, fp)
-    -- A returned or deleted mail leaves the selection at the next refresh (gone).
-    Ops.Act(kind, fp, function(r)
+local function act(kind, m)
+    local target = {}
+    Picks.Tick(target, snap, m, true)
+    Ops.Act(kind, target, function(r)
+        -- The mail acted on leaves the selection, its later twins move up.
+        if r.acted then
+            Picks.Acted(selected, r.acted.fp, r.acted.place)
+            Picks.Acted(anchor, r.acted.fp, r.acted.place)
+        end
         if r.stopReason ~= "done" then say(kind .. " stopped: " .. r.stopReason) end
     end)
 end
 
 local function onIcon(i)
     local row = rows[i]
-    if busy() or Ops.LetterOpen() or not snap.resolved or not row.action or counts[row.fp] ~= 1 then return end
-    act(row.action, row.fp)
+    local action, m = row.action, mailOf(row)
+    if busy() or Ops.LetterOpen() or not snap.resolved or not m or not action or row.action ~= action or row.twin then
+        return
+    end
+    act(action, m)
 end
 
 local function onOpen()
@@ -279,10 +282,7 @@ local function onOpen()
         -- What is left of the run's targets, moved to their residuals, is the
         -- selection again; not once the mailbox closed (its close may have
         -- cleared the selection before this run heard of it).
-        selected = {}
-        if r.stopReason ~= "mailbox closed" then
-            for fp in pairs(r.opts.only) do selected[fp] = true end
-        end
+        selected = r.stopReason ~= "mailbox closed" and r.opts.only or {}
         GM.OpenAll.Summary(r)
     end, refresh)
 end
@@ -291,18 +291,21 @@ end
 local function onRecallReturn()
     local fp = notice.fp
     if busy() or Ops.LetterOpen() or not snap.resolved or not fp or counts[fp] ~= 1 then return refresh() end
-    act("return", fp)
+    for _, m in ipairs(snap.mails) do
+        if m.fp == fp then return act("return", m) end
+    end
 end
 
 local function onReturnNext()
     if busy() or Ops.LetterOpen() or not snap.resolved then return end
+    refresh()
     local m = returnable()[1]
-    if m then act("return", m.fp) end
+    if m and snap.resolved then act("return", m) end
 end
 
 local function clear()
     if busy() or Ops.LetterOpen() then return end
-    selected, anchor = {}, nil
+    selected, anchor = {}, {}
     refresh()
 end
 
@@ -314,7 +317,7 @@ local function tip(owner, text)
 end
 
 local function why(row)
-    if row.why then return row.why end
+    if row.loading then return LOADING end
     if API.InCombat() then return "Not in combat" end
     if Ops.Running() then return "Busy: wait for the current action" end
     if Ops.LetterOpen() then return "Close the letter first" end
@@ -328,7 +331,7 @@ end
 local function iconTip(i)
     local row = rows[i]
     local text = row.action == "return" and "Return to sender" or "Delete"
-    local w = why(row) or (not snap.resolved and WAITING)
+    local w = row.twin and TWIN or why(row) or (not snap.resolved and WAITING)
     tip(row.icon, w and (text .. "\n" .. w) or text)
 end
 
@@ -488,7 +491,7 @@ function Inbox.Start()
             itemLines = {}
         elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
             if arg1 ~= MAILBOX then return end
-            selected, anchor, itemLines, mailboxOpen = {}, nil, {}, false
+            selected, anchor, itemLines, mailboxOpen = {}, {}, {}, false
         end
         refresh()
     end)
@@ -502,24 +505,23 @@ end
 -- here changes it, and nothing runs until they call.
 --------------------------------------------------------------------------------
 
--- The selected mails that have no twin (resolved, one mail per fingerprint:
--- what the bar acts on), as { [inbox index] = true }, from a fresh scan. A
+-- The selected mails (what the bar acts on; identical ones each by its own
+-- index, only what is fully read), as { [inbox index] = true }, from a fresh scan. A
 -- new table on every call, empty (never nil) when nothing is selected or the
 -- mailbox is closed. The indices hold until the next MAIL_INBOX_UPDATE.
 function Selection.Get()
     local set = bar and public() or {}
     if next(set) == nil then return {} end
-    local s = Scan.Inbox()
-    return (picked(s, Scan.Count(s), set))
+    return (Picks.Indices(set, Scan.Inbox()))
 end
 
 -- fn() is called, with no arguments, after anything changes what Get
 -- returns: a click, a shift range, a ctrl sender, Clear, a selected mail gone
--- or now with a twin, the mailbox closing, an index shift. Not on a refresh
+-- or no longer told from its twins, the mailbox closing, an index shift. Not on a refresh
 -- that changes nothing. An error in fn is recorded (/gmail failures).
 function Selection.OnChange(fn)
     if type(fn) ~= "function" then return end
-    if #listeners == 0 then reported = select(2, picked(snap, counts, public())) end
+    if #listeners == 0 then reported = pickedKey() end
     listeners[#listeners + 1] = fn
 end
 

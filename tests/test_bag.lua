@@ -349,8 +349,7 @@ local snap = GM.Scan.Inbox()
 local S = GM.Selection
 local changes = 0
 S.OnChange(function() changes = changes + 1 end)
-GM._test.inbox.selected()[snap.mails[1].fp] = true
-GM._test.inbox.selected()[snap.mails[2].fp] = true
+for i = 1, 2 do GM.Picks.TickOnly(GM._test.inbox.selected(), snap.mails[i].fp) end
 InboxFrame:Update()
 changes = 0
 local n = 0

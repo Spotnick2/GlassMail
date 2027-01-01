@@ -19,9 +19,11 @@ if GlassMail and GlassMail.Selection and GlassMail.Selection.Get then ... end
 
 Returns the inbox mails that are ticked in Glass Mail's checkboxes, as `{ [inboxIndex] = true }`.
 
-- **What's included:** only mails with no identical twin in the inbox, and only once each is fully
-  loaded. These are the mails Glass Mail's own Open (n) and Return next act on. A ticked mail
-  that gains a twin, or goes away, drops out.
+- **What's included:** only mails that are fully loaded. These are the mails Glass Mail's own
+  Open (n) and Return next act on. Identical mails are included, each by its own index (before
+  #95, a mail with an identical twin never was). A ticked mail drops out when it goes away, or when
+  Glass Mail can no longer tell it from an identical one. It is left out while a mail that could
+  be its twin is loading.
 - **Indices:** they come from a fresh inbox read on every call, and stay good until the next
   `MAIL_INBOX_UPDATE`. Turn them into your own references straight away.
 - **The table:** a new one on every call, so changing it changes nothing in Glass Mail. It is
@@ -33,7 +35,7 @@ Returns the inbox mails that are ticked in Glass Mail's checkboxes, as `{ [inbox
 
 Registers `fn()`, which is called with no arguments after anything changes what `Get` returns:
 - a click, a Shift-click range, a Ctrl-click on a sender, or Clear;
-- a selected mail going away or gaining a twin;
+- a selected mail going away, or no longer told from an identical one;
 - the mailbox closing, or an Open (n) run ending;
 - a selected mail moving to another index (a mail arriving above it).
 

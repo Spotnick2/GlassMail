@@ -47,8 +47,8 @@ milestone measures each one, before the feature that depends on it ships.
   Never call `SendMail` from a timer or event, whatever a probe shows.
   `C_SecureTransfer.SendMail` is restricted.
 - There is **no stable mail ID**. An inbox index is valid until the next `MAIL_INBOX_UPDATE`.
-  Before any action on a remembered mail, find it again and check it is the same one; if two
-  mails match, don't act.
+  Before any action on a remembered mail, find it again and check it is the same one (identical
+  mails: `Core\Picks.lua`); if you can't tell, don't act.
 
 ## Licensing of the references
 
@@ -59,7 +59,7 @@ Write everything from the client APIs and `C:\Projects\WoW\wow-ui-source`. This 
 ## Layout
 
 TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\LibMailbox-1.0.xml` → `Compat.lua` → `Glass.lua` → `Suite.lua` → `Skin.lua` →
-`Core\Mailbox.lua` → `Core\Loot.lua` → `Core\Ops.lua` → `Core\Store.lua` → `Core\Registry.lua` →
+`Core\Mailbox.lua` → `Core\Picks.lua` → `Core\Loot.lua` → `Core\Ops.lua` → `Core\Store.lua` → `Core\Registry.lua` →
 `Core\Sent.lua` → `Core\Recall.lua` → `Core\Bank.lua` → `Core\Trash.lua` → `Core\Memory.lua` → `OpenAll.lua` → `Inbox.lua` →
 `Comforts.lua` → `Window.lua` → `Address.lua` → `Subject.lua` → `Bag.lua` → `Bank.lua` → `Options.lua` → `GlassMail.lua`. The mail core (`Core\`) loads before the feature files.
 
@@ -123,6 +123,12 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   signatures unchanged. Each call looks the library's function up when it runs and first asks
   `LM.Ready()`: after a newer embedded copy failed half-way, a scan is unreadable, a count empty,
   a summary or a name nil. `Scan.Residual` is the fingerprint an action should leave.
+- **`Core\Picks.lua`**: ticked mails, identical ones included (#95), no frames. A set is
+  `[fp] = { size, at, all, days, since }`: places among the twins in inbox order, and the `daysLeft`
+  seen at each. `Settle` carries it to a whole scan (a partly ticked group needs the same size and
+  every place aged alike, within the time passed; a fully ticked one only mustn't grow), `Indices`
+  reads it without changing it, `Acted` takes out the place our own action removed. When unsure a
+  tick is dropped, never moved. Only a scan's own mails go in (`Tick`), or a unique one (`TickOnly`).
 - **`Core\Loot.lua`**: what Open All takes next (`Loot.Next`, money first, then slots from the
   lowest) and whether an item fits (`Loot.Fits`: unlocked partial stacks, a specialty bag of its
   family, general slots above `keepFree`; unknown when not cached). Bags 0-4.
@@ -136,7 +142,8 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   only loading mail is left the run looks again for 5 s. `/gmail debug on` traces all of it. Foreign mail calls (post-hooks), the mailbox closing, combat and an input-mode change
   stop the run, and so does a letter being opened: nothing runs while one is open (Blizzard keeps it
   as a bare index; a removal above it would shift it). Open All takes twins (no remembered target);
-  a remembered target (the selection, a Return / Delete) needs one match, and waits for every mail
+  a remembered target (the selection, a Return / Delete) is a `Picks` set, found again at the dispatch
+  (Delete refuses a twin), and waits for every mail
   to load (5 s at most; our controls stay disabled meanwhile). Run kinds: `openall`,
   `selected` (a target moves to its residual only when no mail looked like that before the take and
   exactly one does after, once every mail has loaded, and never for its last loot; else it is
@@ -200,8 +207,8 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   left alone in gamepad UI mode), right-click filters (`MenuUtil`), the message count, a chat
   summary at the end.
 - **`Inbox.lua`**: I2 + I3. Per row, our checkbox and Return / Delete icon (Blizzard's rule,
-  `InboxItemCanDelete`; Delete only for empty mail; Return never falls through), enabled only for a
-  mail with no twin. The selection is a set of fingerprints for this visit (shift: range, ctrl:
+  `InboxItemCanDelete`; Delete only for empty mail; Return never falls through); identical
+  mails too, except Delete. The selection is a `Core\Picks.lua` set for this visit (shift: range, ctrl:
   sender); the bar has Open (n), Return next (n left) (one click per mail) and Clear. The row
   tooltip gets each attachment and the full subject. Everything disables in combat and while
   another run or a letter is open. `GlassMail.Selection` (`Get`, `OnChange`) is the selection's
