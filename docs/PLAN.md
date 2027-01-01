@@ -96,7 +96,8 @@ review's main corrections are listed at the end.
   - **Confirming a take changed in #94** (Codex gpt-6.2-astra, high, 4 rounds, consensus,
     2027-01-01), after Open All stalled in use. The residual and the loaded count are no longer
     asked for: exactly one mail fewer with the acted-on mail's header is enough, since every
-    dispatch rescans. Two emptied sales of one item share a residual, so a late removal cancelled
+    dispatch rescans (or one fewer with its fingerprint, both scans whole: a mail with the same
+    header can arrive with the take, Codex on #99). Two emptied sales of one item share a residual, so a late removal cancelled
     the next take's. Following a selected target keeps the residual, with a stricter rule
     (Core/Ops.lua). Return and Delete keep theirs. Every wait is bounded.
 - **PR 4, I2 + I3** (implementation plan reviewed with Codex, 3 rounds, consensus,

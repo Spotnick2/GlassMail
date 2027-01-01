@@ -12,8 +12,11 @@ local GM = loadAddon()
 local Ops = GM.Ops
 WoW.fire("MAIL_SHOW")
 
-local stopped, stats
-local function onStop(r) stopped, stats = r.stopReason, r.stats end
+local stopped, leftover   -- leftover: what a selection's run still followed at its end
+local function onStop(r)
+    stopped, leftover = r.stopReason, 0
+    for _ in pairs(r.opts.only or {}) do leftover = leftover + 1 end
+end
 local function step(dt) WoW.tick(dt or 0.2) end
 local function update() WoW.fire("MAIL_INBOX_UPDATE") end
 local function last()
@@ -23,7 +26,7 @@ end
 local function begin(inbox)
     if Ops.Running() then Ops.Stop() end
     WoW.inbox, WoW.mailCalls, WoW.commandPending = inbox, {}, false
-    stopped, stats = nil, nil
+    stopped, leftover = nil, nil
 end
 local function openAll(inbox)
     begin(inbox)
@@ -89,6 +92,36 @@ table.insert(WoW.inbox, 1, sale(10))
 update()
 eq(Ops.Stats().money, 0, "a mail like it arrives during the take: nothing confirmed")
 check(Ops.Running(), "  still waiting")
+
+-- A mail with the same header but another item arrives with the take (Codex on
+-- #99): the header count doesn't move, the fingerprint's does.
+local function goldWith(id) return { sender = "Alt", subject = "ore", money = 5, items = { [1] = { id = id, count = 2 } } } end
+openAll({ goldWith(ORE) })
+WoW.inbox[1].money = 0
+table.insert(WoW.inbox, 1, goldWith(FOOD))
+update()
+eq(Ops.Stats().money, 5, "a same-header mail arrives with the take: confirmed by the fingerprint")
+step()
+eq(last(), "TakeInboxMoney(1)", "  and the newcomer's gold follows")
+-- While a link is missing, a fingerprint's count proves nothing.
+openAll({ goldWith(ORE) })
+WoW.inbox[1].items[1].link = false
+update()
+eq(Ops.Stats().money, 0, "its own link gone for a moment: not confirmed")
+WoW.inbox[1].items[1].link = nil
+update()
+eq(Ops.Stats().money, 0, "  nor when it is back")
+
+-- One item of two taken while another mail loads: the header's attachment count
+-- alone confirms it.
+begin({ ore(), ore(3, "another") })
+WoW.inbox[1].items[2] = { id = FOOD, count = 1 }
+WoW.inbox[2].items[1].link = false
+Ops.OpenAll({ types = {}, keepFree = 0 }, onStop)
+step()
+WoW.inbox[1].items[1] = nil
+update()
+eq(Ops.Stats().items, 1, "one item of two taken while another mail loads: confirmed")
 
 -- A twin's link loads during the take.
 openAll({ ore(), ore() })
@@ -220,6 +253,46 @@ WoW.inbox[1].money = 0
 table.insert(WoW.inbox, 1, ore())
 update()
 eq(targets(), 0, "  nor when such a mail arrives with the take")
+-- Another mail is still loading when the take is confirmed (Codex on #99): the
+-- tick waits for the whole inbox.
+local function loading(m) m.items[1].link = false; return m end
+select({ goldOre() }, 1)
+WoW.inbox[1].money = 0
+WoW.inbox[2] = loading(ore(3, "another"))
+update()
+eq(Ops.Stats().money, 5, "gold confirmed while another mail loads")
+eq(targets(), 1, "  the selected mail is still followed")
+step(1)
+eq(#WoW.mailCalls, 1, "  nothing taken until it has loaded")
+WoW.inbox[2].items[1].link = nil
+update(); step()
+eq(last(), "TakeInboxItem(1, 1)", "  then its item")
+select({ goldOre() }, 1)
+WoW.inbox[1].money = 0
+WoW.inbox[1].items[1].link = false
+update()
+eq(targets(), 1, "its own link loading: followed too")
+WoW.inbox[1].items[1].link = nil
+update(); step()
+eq(last(), "TakeInboxItem(1, 1)", "  its item taken once it is back")
+select({ goldOre() }, 1)
+WoW.inbox[1].money = 0
+WoW.inbox[2] = loading(ore())   -- the same as its remains, once loaded
+update()
+WoW.inbox[2].items[1].link = nil
+update(); step()
+eq(#WoW.mailCalls, 1, "the loading mail turns out to look like its remains: nothing taken")
+eq(stopped, "done", "  the run ends")
+eq(leftover, 0, "  the tick dropped")
+select({ goldOre() }, 1)
+WoW.inbox[1] = { sender = "B", subject = "other" }
+update()
+eq(targets(), 0, "gone altogether, every mail read: not followed")
+select({ goldOre() }, 1)
+WoW.inbox[1].money = 0
+WoW.inbox[2], WoW.inbox[3] = ore(), loading(ore(3, "another"))
+update()
+eq(targets(), 0, "two mails like its remains while a third loads: dropped at once")
 select({ goldOre() }, 1)
 WoW.inbox[1].money = 0
 update()

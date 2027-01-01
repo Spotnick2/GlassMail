@@ -5,7 +5,9 @@
 -- - a take: the headers like the acted-on mail's (sender, subject, money, COD,
 --   returned, number of attachments) are exactly one fewer. Nothing else is
 --   asked (#94): two emptied sales of the same item look alike, the server
---   removes an emptied mail late or at once, and links load when they like;
+--   removes an emptied mail late or at once, and links load when they like.
+--   Or its fingerprint is one fewer, every mail read before and after: a mail
+--   with the same header but another item may arrive with the take;
 -- - a Return or Delete: its fingerprint and the loaded count, each one fewer.
 -- Anything else is still pending; 5 s without a confirmation stops the run as
 -- uncertain, never a blind retry. Every other wait has a bound too.
@@ -265,6 +267,7 @@ local function dispatch(t)
     end
     run.attempt = { mail = m, fp = m.fp, kind = action.kind, itemID = action.itemID, isCurrency = action.isCurrency,
         count = count, money = m.money, before = sameHeader(snap, m), deadline = t + Ops.TIMEOUT }
+    if snap.resolved then run.attempt.fpBefore = Scan.Count(snap)[m.fp] end
     if only then
         -- What the take should leave, to follow the target: not for its last
         -- loot (an empty letter like it may be another mail), nor when a mail
@@ -301,12 +304,18 @@ local function resolve()
         API.Debug(("inbox update: %s like it, was %d; %d loaded"):format(tostring(after or "unreadable"), a.before,
             snap.loaded))
     end
-    if after ~= a.before - 1 then return end
+    local counts = Scan.Count(snap)
+    local exact = a.fpBefore and snap.resolved and (counts[a.fp] or 0) == a.fpBefore - 1
+    if after ~= a.before - 1 and not exact then return end
     run.attempt = nil
     local only, left = run.opts.only, nil
     if only then
         only[a.fp] = nil
-        if a.residual and snap.resolved and Scan.Count(snap)[a.residual] == 1 then left = a.residual end
+        -- One mail like its remains: followed. None yet while mail is loading:
+        -- kept, and the next dispatch, on a whole inbox, drops it unless there
+        -- is exactly one.
+        local n = a.residual and (counts[a.residual] or 0)
+        if n == 1 or (n == 0 and not snap.resolved) then left = a.residual end
         if left then only[left] = true end
     end
     if a.kind == "money" then
