@@ -36,11 +36,22 @@ function Loot.Bags()
     return bags
 end
 
+-- An item whose facts aren't cached: asked for once a session, so that a run
+-- waiting for them (Core/Ops.lua) has something to wait for.
+local asked = {}
+local function unknown(itemID)
+    if not asked[itemID] then
+        asked[itemID] = true
+        C_Item.RequestLoadItemDataByID(itemID)
+    end
+    return nil
+end
+
 -- true, false, or nil when it can't be told yet (item facts not cached).
 function Loot.Fits(item, bags, keepFree)
     if item.isCurrency then return true end
     local maxStack = C_Item.GetItemMaxStackSizeByID(item.itemID)
-    if not maxStack then return nil end
+    if not maxStack then return unknown(item.itemID) end
     local room = 0
     for _, count in ipairs(bags.stacks[item.itemID] or {}) do
         if count < maxStack then room = room + maxStack - count end
@@ -48,7 +59,7 @@ function Loot.Fits(item, bags, keepFree)
     if item.count <= room then return true end
     if #bags.specialty > 0 then
         local family = C_Item.GetItemFamily(item.itemID)
-        if family == nil then return nil end
+        if family == nil then return unknown(item.itemID) end
         for _, bag in ipairs(bags.specialty) do
             if bit.band(family, bag.family) ~= 0 then return true end
         end
@@ -62,6 +73,12 @@ local function holds(m, items)
         if not it.isCurrency and items[it.itemID] then return true end
     end
     return false
+end
+
+-- MAIL_FAILED named it this run (Core/Ops.lua). A currency's ID isn't an item's.
+local function failed(it, opts)
+    local set = it.isCurrency and opts.failedCurrency or not it.isCurrency and opts.failed
+    return set and set[it.itemID] == true
 end
 
 -- What this mail offers now, or nil, and why not: "cod", "filtered",
@@ -89,11 +106,13 @@ local function mailAction(m, bags, opts, counts)
     for _, it in ipairs(m.items) do
         if items and (it.isCurrency or not items[it.itemID]) then
             -- not one of the items asked for
-        elseif not it.isCurrency and opts.failed and opts.failed[it.itemID] then
+        elseif failed(it, opts) then
             why = why or "failed"
         else
             local fits = Loot.Fits(it, bags, opts.keepFree)
-            if fits then return { mail = m, kind = "item", slot = it.slot, itemID = it.itemID } end
+            if fits then
+                return { mail = m, kind = "item", slot = it.slot, itemID = it.itemID, isCurrency = it.isCurrency }
+            end
             why = (fits == nil) and "loading" or (why or "full")
         end
     end

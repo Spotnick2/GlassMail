@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Open All no longer stalls.** It could sit there doing nothing until you stopped it and started
+  again, above all with several sales of the same item: once emptied those mails look the same, and
+  Glass Mail couldn't tell that its next take had worked. New mail arriving, or an item still
+  loading, could do it too. The same fix covers Open (n) and the item grid.
+- **It never waits without end.** If the mail server doesn't answer, the run stops after 10 seconds
+  and says so in chat.
+- **Mail still loading gets a few seconds** before Open All says it is done, instead of being left
+  behind.
+
 ## v1.2.0
 
 - **Search the item grid.** A search box over the items in the mailbox keeps the ones whose name

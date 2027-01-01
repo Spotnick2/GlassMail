@@ -76,30 +76,30 @@ WoW.fire("BAG_UPDATE_DELAYED")
 step()
 eq(callText(last()), "TakeInboxItem(1, 2)", "  then slot 2, still slot 2")
 
--- The last item of a mail without money: the mail may be removed. That is
--- proof only if the loaded count fell: a mail arriving in the same update
--- hides it.
+-- The last item of a mail without money: the mail may be removed, in the same
+-- update as another arrives (#94: the loaded count proves nothing).
 table.remove(WoW.inbox, 1)
 table.insert(WoW.inbox, { sender = "New", subject = "arrival" })
 WoW.fire("MAIL_INBOX_UPDATE")
-step(1.5)
-eq(GM.Ops.Stats().items, 1, "the mail gone but another arrived: not confirmed")
-eq(#WoW.mailCalls, 3, "  and nothing more dispatched")
+eq(GM.Ops.Stats().items, 2, "the mail gone while another arrived: confirmed")
+eq(#WoW.mailCalls, 3, "  once")
 table.remove(WoW.inbox)
 WoW.fire("MAIL_INBOX_UPDATE")
-eq(GM.Ops.Stats().items, 2, "  the loaded count fell: confirmed")
+eq(GM.Ops.Stats().items, 2, "  and not again when that one goes")
 
--- A mail whose attachment isn't linked yet confirms nothing.
+-- A mail whose attachment isn't linked yet is left alone, and hides nothing.
 WoW.inbox[2] = { sender = "X", subject = "late", items = { [1] = { id = FOOD, count = 1, link = false } } }
 step(1.1)
 eq(callText(last()), "TakeInboxItem(1, 1)", "the AH mail next (the unlinked one is skipped)")
 table.remove(WoW.inbox, 1)
 WoW.fire("MAIL_INBOX_UPDATE")
-eq(GM.Ops.Stats().items, 2, "an unlinked attachment in the inbox: nothing is confirmed")
+eq(GM.Ops.Stats().items, 3, "an unlinked attachment elsewhere: the take is confirmed all the same")
+step(1.1)
+eq(#WoW.mailCalls, 4, "  the unlinked mail isn't taken from")
+check(running(), "  the run waits for it")
 WoW.inbox[1].items[1].link = nil
 WoW.fire("MAIL_INBOX_UPDATE")
-eq(GM.Ops.Stats().items, 3, "  once it's linked, the take is")
-step(1.1)
+step()
 eq(callText(last()), "TakeInboxItem(1, 1)", "  and that mail is taken next")
 WoW.serve(last())
 eq(GM.Ops.Stats().items, 4, "  confirmed")
@@ -218,8 +218,8 @@ step(0.15)
 eq(callText(last()), "TakeInboxMoney(2)", "  then the next")
 click(button)
 
--- Confirmation needs the acted-on mail gone from its fingerprint AND its
--- residual appearing: either alone is not the take.
+-- Confirmation needs the acted-on mail itself to change: a mail that looks
+-- like its remains is not the take.
 WoW.inbox = { { sender = "A", subject = "m1", money = 10 }, { sender = "B", subject = "other" } }
 WoW.mailCalls = {}
 click(button)
@@ -230,7 +230,7 @@ eq(GM.Ops.Stats().money, 0, "the residual appearing while the mail is unchanged:
 table.remove(WoW.inbox, 3)
 table.remove(WoW.inbox, 1)
 WoW.fire("MAIL_INBOX_UPDATE")
-eq(GM.Ops.Stats().money, 0, "the mail vanishing without its residual: not confirmed")
+eq(GM.Ops.Stats().money, 10, "the mail removed at once, never listed without its money: confirmed (#94)")
 click(button)
 
 -- Any input-mode transition stops a run, even one that keeps mouse mode.
