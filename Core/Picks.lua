@@ -6,7 +6,7 @@
 -- is a fingerprint and a place among its twins in inbox order, newest first:
 --   set[fp] = { size = how many twins, at = { [place] = true }, all = every one,
 --               days = { the daysLeft seen at each place, or false },
---               since = when those values were first seen }
+--               since = when each of those values was first seen }
 -- On a later scan of the whole inbox:
 -- - every twin ticked means "all of these": kept while each one left can be one
 --   of them, by its age. A mail without twins is kept by its fingerprint alone;
@@ -59,32 +59,42 @@ function Picks.Unsure(snap, m)
 end
 
 -- What mails looked like, to know them again: { days = { daysLeft or false },
--- since = when those values were first seen }; without the mail `gone`.
-function Picks.Ages(mails, gone)
-    local out = { days = {}, since = math.huge }
-    for _, m in ipairs(mails) do
-        if m ~= gone then
-            table.insert(out.days, m.daysLeft or false)
-            out.since = math.min(out.since, m.since or math.huge)
+-- since = { when each value was first seen, or false } }.
+function Picks.Ages(mails)
+    local out = { days = {}, since = {} }
+    for i, m in ipairs(mails) do
+        out.days[i], out.since[i] = m.daysLeft or false, m.daysLeft and m.since or false
+    end
+    return out
+end
+
+-- The same without the mail at this place.
+local function without(ages, place)
+    local out = { days = {}, since = {} }
+    for i, d in ipairs(ages.days) do
+        if i ~= place then
+            table.insert(out.days, d)
+            table.insert(out.since, ages.since[i])
         end
     end
     return out
 end
 
 -- Whether `mails`, read at time t, can all be among those `ages` were taken
--- from: in the same order, aged alike, by no more than the time passed. nil
--- when an age is missing.
+-- from: in the same order, aged alike, each by no more than the time since its
+-- value was first seen. nil when an age is missing.
 function Picks.Survivors(ages, mails, t)
     if #mails == 0 then return true end
     for _, d in ipairs(ages.days) do if not d then return nil end end
     for _, m in ipairs(mails) do if not m.daysLeft then return nil end end
-    local slack, passed = Picks.DAYS_SLACK, (t - ages.since) / 86400
+    local slack = Picks.DAYS_SLACK
     for first = 1, #ages.days - #mails + 1 do
         local change = mails[1].daysLeft - ages.days[first]
-        if change <= slack and -change <= passed + slack then
-            local i = 2
-            for k = first + 1, #ages.days do
-                if mails[i] and math.abs(mails[i].daysLeft - ages.days[k] - change) <= slack then i = i + 1 end
+        if change <= slack then
+            local i = 1
+            for k = first, #ages.days do
+                if mails[i] and math.abs(mails[i].daysLeft - ages.days[k] - change) <= slack
+                    and -change <= (t - ages.since[k]) / 86400 + slack then i = i + 1 end
             end
             if i > #mails then return true end
         end
@@ -94,10 +104,24 @@ end
 
 -- Some of these twins may be in their last minutes.
 local function dying(ages, t)
-    for _, d in ipairs(ages.days) do
-        if d and d - (t - ages.since) / 86400 < Picks.LAST_DAYS then return true end
+    for i, d in ipairs(ages.days) do
+        if d and d - (t - ages.since[i]) / 86400 < Picks.LAST_DAYS then return true end
     end
     return false
+end
+
+-- `mails` is one fewer than `ages` was taken from: is the mail at this place
+-- the one that left? Not when those left can't be the others. A twin leaves on
+-- its own only by expiring, so in their last minutes it must also be the only
+-- one that can have left; before that, twins sent together (equal ages) pass.
+function Picks.Left(ages, place, mails, t)
+    if Picks.Survivors(without(ages, place), mails, t) == false then return false end
+    if dying(ages, t) then
+        for i = 1, #ages.days do
+            if i ~= place and Picks.Survivors(without(ages, i), mails, t) ~= false then return false end
+        end
+    end
+    return true
 end
 
 -- A mail with twins, one of them about to expire: only all of them can be ticked.
@@ -182,7 +206,7 @@ function Picks.Tick(set, snap, what, on)
 end
 
 -- A mail that is the only one with this fingerprint.
-function Picks.TickOnly(set, fp) set[fp] = { size = 1, at = { true }, all = true, days = { false }, since = 0 } end
+function Picks.TickOnly(set, fp) set[fp] = { size = 1, at = { true }, all = true, days = { false }, since = { false } } end
 
 -- Our own action on the twin at this place is confirmed: it is gone (or looks
 -- different now), and the later ones move up. Some ticked stays "some", even
@@ -194,16 +218,16 @@ function Picks.Acted(set, fp, place)
     for i in pairs(p.at) do
         if i < place then at[i] = true elseif i > place then at[i - 1] = true end
     end
-    table.remove(p.days, place)
-    set[fp] = next(at) and { size = p.size - 1, at = at, all = p.all, days = p.days, since = p.since } or nil
+    local ages = without(p, place)
+    set[fp] = next(at) and { size = p.size - 1, at = at, all = p.all, days = ages.days, since = ages.since } or nil
 end
 
 function Picks.Copy(set)
     local out = {}
     for fp, p in pairs(set) do
-        local c = { size = p.size, at = {}, all = p.all, days = {}, since = p.since }
+        local c = { size = p.size, at = {}, all = p.all, days = {}, since = {} }
         for i in pairs(p.at) do c.at[i] = true end
-        for i, d in ipairs(p.days) do c.days[i] = d end
+        for i, d in ipairs(p.days) do c.days[i], c.since[i] = d, p.since[i] end
         out[fp] = c
     end
     return out

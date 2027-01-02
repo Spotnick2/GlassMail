@@ -27,18 +27,28 @@ local function unreadable() return { loaded = 0, total = 0, mails = {}, resolved
 -- and `time`, when it was read (GetTime). Each mail has `since`: when its
 -- daysLeft value was first seen. Whether the client counts it down live or
 -- only when it refreshes the inbox isn't measured; either way the value was
--- right at `since`.
+-- right at `since`. A value belongs to its mail: it is looked up among the mails
+-- with the same header (not the money or items, which a take changes). When one
+-- of those has a new value below a known one, it can't be a newcomer: they were
+-- all refreshed, and the known value is another mail's old one.
 local firstSeen = {}
+local function header(m)
+    return table.concat({ tostring(m.sender), tostring(m.subject), tostring(m.cod), tostring(m.wasReturned) }, "\0")
+end
 function Scan.Inbox()
     if not ready() then return unreadable() end
     local snap = LM.ScanInbox()
     snap.time = GetTime()
-    local seen = {}
-    for _, m in ipairs(snap.mails) do
-        if m.daysLeft then
-            m.since = firstSeen[m.daysLeft] or snap.time
-            seen[m.daysLeft] = m.since
-        end
+    local seen, moved, aged = {}, {}, {}
+    for _, m in ipairs(snap.mails) do if m.daysLeft then aged[#aged + 1] = m end end
+    table.sort(aged, function(a, b) return a.daysLeft < b.daysLeft end)
+    for _, m in ipairs(aged) do
+        local key = header(m)
+        local known = not moved[key] and firstSeen[key] and firstSeen[key][m.daysLeft]
+        if not known then moved[key] = true end
+        m.since = known or snap.time
+        seen[key] = seen[key] or {}
+        seen[key][m.daysLeft] = m.since
     end
     firstSeen = seen
     return snap

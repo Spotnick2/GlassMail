@@ -207,10 +207,15 @@ local function sameFingerprint(snap, fp)
     return list
 end
 
--- One fewer than before, and those left aren't the one acted on, by their
--- ages: a twin that left on its own isn't our action.
-local function oneFewer(list, before, rest, snap)
-    return #list == before - 1 and (not rest or Picks.Survivors(rest, list, snap.time) ~= false)
+-- The mail acted on among those like it: their ages and its place.
+local function among(list, m)
+    for i, o in ipairs(list) do if o == m then return { ages = Picks.Ages(list), place = i } end end
+end
+
+-- One fewer than before, and by their ages the one acted on is the one gone: a
+-- twin that left on its own isn't our action.
+local function oneFewer(list, before, twins, snap)
+    return #list == before - 1 and (not twins or Picks.Left(twins.ages, twins.place, list, snap.time))
 end
 
 -- A Return or Delete: the ticked mail as it is now, its rule checked again.
@@ -221,7 +226,7 @@ local function dispatchAct(t, snap)
     local place, size = Picks.Place(snap, m)
     if run.kind == "delete" and size > 1 then return finish("mail changed") end
     run.attempt = { fp = m.fp, place = place, kind = run.kind, before = size, loaded = snap.loaded,
-        rest = Picks.Ages(sameFingerprint(snap, m.fp), m), deadline = t + Ops.TIMEOUT }
+        twins = among(sameFingerprint(snap, m.fp), m), deadline = t + Ops.TIMEOUT }
     run.lastDispatch = t
     if API.debug then API.Debug(run.kind .. " mail " .. m.index .. " of " .. snap.loaded) end
     if not call(run.kind == "return" and "ReturnInboxItem" or "DeleteInboxItem", m.index) then finish("error") end
@@ -293,8 +298,8 @@ local function dispatch(t)
         if residual and not Scan.Count(snap)[residual] then run.attempt.residual = residual end
         run.attempt.place = Picks.Place(snap, m)
         -- Only for a selection: Open All may credit a twin, it remembers none.
-        run.attempt.rest = Picks.Ages(like, m)
-        run.attempt.fpRest = Picks.Ages(sameFingerprint(snap, m.fp), m)
+        run.attempt.twins = among(like, m)
+        run.attempt.fpTwins = among(sameFingerprint(snap, m.fp), m)
     end
     run.bagSeen = false
     run.lastDispatch = t
@@ -315,7 +320,7 @@ local function resolve()
     local snap = Scan.Inbox()
     if a.kind == "return" or a.kind == "delete" then
         if not snap.resolved then return end   -- a mail still loading confirms nothing
-        if not oneFewer(sameFingerprint(snap, a.fp), a.before, a.rest, snap) or snap.loaded ~= a.loaded - 1 then return end
+        if not oneFewer(sameFingerprint(snap, a.fp), a.before, a.twins, snap) or snap.loaded ~= a.loaded - 1 then return end
         run.attempt = nil
         run.acted = { fp = a.fp, place = a.place }
         return finish("done")
@@ -326,8 +331,8 @@ local function resolve()
             snap.loaded))
     end
     local counts = Scan.Count(snap)
-    local exact = a.fpBefore and snap.resolved and oneFewer(sameFingerprint(snap, a.fp), a.fpBefore, a.fpRest, snap)
-    if not (like and oneFewer(like, a.before, a.rest, snap)) and not exact then return end
+    local exact = a.fpBefore and snap.resolved and oneFewer(sameFingerprint(snap, a.fp), a.fpBefore, a.fpTwins, snap)
+    if not (like and oneFewer(like, a.before, a.twins, snap)) and not exact then return end
     run.attempt = nil
     local only, left = run.opts.only, nil
     if only then

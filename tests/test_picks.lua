@@ -242,6 +242,90 @@ step(); gone(2)
 eq(Ops.Kind(), "return", "the other leaves during a Return: not confirmed")
 step(6)
 
+-- Seconds from expiry both could be the one left: the gold isn't credited
+-- (Codex on #100). Not a worry before that: twins sent together have one age.
+reset(gold("A", 7 / 86400), gold("B", 4 / 86400), same("S", 20))
+WoW.ctrl = true
+click(rows[3].check)
+WoW.ctrl = false
+do
+    local s, set = GM.Scan.Inbox(), {}
+    GM.Picks.Tick(set, s, { s.mails[1], s.mails[2] }, true)
+    Ops.OpenSelected(set, { keepFree = 0 }, function() end)
+    step()
+    eq(last(), "TakeInboxMoney(1)", "twins with 7 and 4 seconds left, the first one's gold asked for")
+    WoW.now = WoW.now + 4
+    WoW.inbox[1].daysLeft = 3 / 86400
+    gone(2)
+    check(Ops.Pending(), "  4 s later one with 3 s left: either, so not confirmed")
+    eq(Ops.Stats().money, 0, "  no gold counted")
+    eq(GM.Picks.Size(Ops.Targets()), 2, "  nothing taken out of the targets")
+    step(6)
+    eq(Ops.Kind(), nil, "  it stops")
+    reset(gold("A", 300 / 86400), gold("B", 200 / 86400))
+    s, set = GM.Scan.Inbox(), {}
+    GM.Picks.Tick(set, s, { s.mails[1], s.mails[2] }, true)
+    Ops.OpenSelected(set, { keepFree = 0 }, function() end)
+    step(); gone(1)
+    eq(Ops.Stats().money, 7, "minutes left, only the other can be the one left: confirmed")
+    Ops.Stop()
+end
+reset(gold("A", 28.3), gold("B", 28.3))
+click(rows[1].check); click(rows[2].check)
+click(bar.open)
+step(); gone(1)
+eq(Ops.Stats().money, 7, "twins of one age, days left: a take is confirmed")
+Ops.Stop()
+
+-- Return next passes over a group about to expire.
+reset(oil("A", 28.3), oil("B", 300 / 86400), same("S", 20))
+WoW.ctrl = true
+click(rows[3].check)
+WoW.ctrl = false
+eq(who(), "A,B,S", "a group about to expire and another mail, all ticked")
+eq(bar.open:GetText(), "Open (3)", "  Open counts them all")
+eq(bar.ret:GetText(), "Return next (1 left)", "  Return next only the one it can return")
+click(bar.ret)
+step()
+eq(last(), "ReturnInboxItem(3)", "  and returns that one")
+gone(3)
+check(not bar.ret:IsEnabled(), "  then it is disabled")
+
+-- A refreshed age that equals another mail's old one (Codex on #100).
+for _, c in ipairs({ { "an unrelated mail", function() return same("S", 1150 / 86400) end },
+    { "a third twin", function() return oil("C", 1150 / 86400) end } }) do
+    reset(oil("A", 1650 / 86400), oil("B", 1400 / 86400), c[2]())
+    WoW.now = WoW.now + 500
+    for i, d in ipairs({ 1150, 900, 650 }) do WoW.inbox[i].daysLeft = d / 86400 end
+    event()
+    check(rows[1].check:IsEnabled() and rows[2].check:IsEnabled(), "refreshed to the old age of " .. c[1] .. ": not about to expire")
+end
+reset(oil("A", 1550 / 86400), oil("B", 1400 / 86400), oil("C", 1050 / 86400))
+WoW.now = WoW.now + 500
+WoW.inbox[3] = nil
+WoW.inbox[1].daysLeft, WoW.inbox[2].daysLeft = 1050 / 86400, 900 / 86400
+event()
+check(rows[1].check:IsEnabled(), "  nor when that twin has left")
+reset(oil("A", 1208 / 86400), oil("B", 604 / 86400))
+WoW.now = WoW.now + 600
+WoW.inbox[3] = other(0.001); event()
+check(not rows[2].check:IsEnabled(), "another sender's mail arriving doesn't renew the ages: about to expire")
+-- Each age has its own clock: a newcomer's doesn't renew an older one.
+reset(oil("B", 1000 / 86400))
+WoW.now = WoW.now + 500
+table.insert(WoW.inbox, 1, oil("A", 28.3)); event()
+check(not rows[2].check:IsEnabled(), "a twin arrives, the older age seen 500 s ago: about to expire")
+reset(oil("B", 1400 / 86400))
+WoW.now = WoW.now + 500
+table.insert(WoW.inbox, 1, oil("A", 1000 / 86400)); event()
+check(rows[1].check:IsEnabled(), "  an older age's clock isn't the newcomer's")
+reset(oil("B", 28.2))
+WoW.now = WoW.now + 600
+table.insert(WoW.inbox, 1, oil("A", 28.3)); event()
+click(rows[1].check)
+shift(300 / 86400); event()
+eq(who(), "", "  nor does it allow the newcomer to age more than it can")
+
 -- The mail under the press, not the one under the release.
 local function down(b) b._scripts.OnMouseDown(b, "LeftButton") end
 reset(oil("A", 28.3), oil("B", 28.2))

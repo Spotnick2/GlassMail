@@ -42,8 +42,8 @@ local RETURN_ICON = "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up"
 local DELETE_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
 local LOADING = "Loading..."
 local TWIN = "Identical to another mail, but their letters may differ: open it to delete it"
-local EXPIRING = "One of several identical mails, and one is about to expire: tick them all (ctrl-click or shift-click from"
-    .. " another mail), or open the letter"
+local EXPIRING = "One of several identical mails, and one is about to expire: to take from them, tick them all"
+    .. " (ctrl-click or shift-click from another mail); to return one, open the letter"
 local WAITING = "Waiting for mail to load"
 local AMBER = { 1, 0.7, 0.28 }
 local TINT_ALPHA = 0.16
@@ -105,11 +105,12 @@ local function report()
     end
 end
 
--- The selected mails Blizzard would return, in inbox order.
+-- The selected mails Return next can return, in inbox order: not one of several
+-- identical about to expire, which can't be told apart when Ops looks again.
 local function returnable()
     local list = {}
     for _, m in ipairs((select(2, Picks.Indices(selected, snap)))) do
-        if Ops.RowAction(m) == "return" then list[#list + 1] = m end
+        if Ops.RowAction(m) == "return" and not Picks.Expiring(snap, m) then list[#list + 1] = m end
     end
     return list
 end

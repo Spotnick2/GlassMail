@@ -125,8 +125,9 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   a summary or a name nil. `Scan.Residual` is the fingerprint an action should leave.
 - **`Core\Picks.lua`**: ticked mails, identical ones included (#95), no frames. A set is
   `[fp] = { size, at, all, days, since }`: places among the twins in inbox order, and the `daysLeft`
-  seen at each. `Settle` carries it to a whole scan (a partly ticked group needs the same size and
-  every place aged alike, within the time passed; a fully ticked one may shrink to survivors, by age; `Survivors` also confirms Ops' twins), `Indices`
+  seen at each, with when it was first seen (`Scan.Inbox`). `Settle` carries it to a whole scan (a partly ticked group needs the same size and
+  every place aged alike, within the time passed; a fully ticked one may shrink to survivors, by age), `Left` confirms that the
+  twin Ops acted on is the one gone (strictly in a twin's last 10 minutes), `Indices`
   reads it without changing it, `Acted` takes out the place our own action removed. When unsure a
   tick is dropped, never moved. Only a scan's own mails go in (`Tick`), or a unique one (`TickOnly`).
 - **`Core\Loot.lua`**: what Open All takes next (`Loot.Next`, money first, then slots from the
