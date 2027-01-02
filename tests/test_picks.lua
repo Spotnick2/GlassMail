@@ -41,6 +41,8 @@ local function who()
 end
 local function reset(...)
     if Ops.Running() then Ops.Stop() end
+    WoW.inbox = {}
+    event()   -- nothing remembered of the ages before
     WoW.inbox, WoW.mailCalls = { ... }, {}
     event()
     click(bar.clear)
@@ -190,12 +192,99 @@ WoW.inbox[3].items[1].link = nil; event()
 eq(who(), "B", "  and once all is loaded")
 
 -- Seconds from expiry, the wrong one goes.
-reset(oil("B", 7 / 86400), oil("A", 4 / 86400))
+local function same(w, d) local m = oil(w, d); m.subject = "another"; return m end
+reset(oil("B", 1208 / 86400), oil("A", 604 / 86400), same("S", 20))
+check(rows[1].icon:IsEnabled() and rows[2].check:IsEnabled(), "twins with over 10 minutes left: their controls work")
+WoW.now = WoW.now + 600; event()
+check(not rows[1].icon:IsEnabled() and not rows[2].check:IsEnabled(), "  10 minutes later, the ages not refreshed: disabled")
+rows[2].check._scripts.OnEnter(rows[2].check)
+check(table.concat(GameTooltip._lines, "|"):find("about to expire", 1, true) ~= nil, "  says why")
+WoW.ctrl = true
+click(rows[3].check)
+WoW.ctrl = false
+eq(who(), "B,A,S", "  ctrl from another mail ticks them all")
+reset(oil("B", 1208 / 86400), oil("A", 604 / 86400))
 click(rows[2].check)
+WoW.now = WoW.now + 600; event()
+eq(who(), "", "  one ticked before: unticked then")
+
+-- All ticked, and an uncertain Return: the newcomer isn't.
+reset(oil("A", 28.3), oil("B", 28.2))
+click(rows[1].check); click(rows[2].check)
+eq(who(), "A,B", "both twins ticked")
 click(rows[1].icon)
 step()
-age(4 / 86400); gone(2)
-eq(who(), "", "the ticked one expires while its twin is being returned: the twin isn't ticked")
+eq(last(), "ReturnInboxItem(1)", "  one returned")
+table.remove(WoW.inbox, 1); table.insert(WoW.inbox, 1, oil("C", 30.9)); event()
+step(6); event()
+eq(Ops.Kind(), nil, "  a twin came in the same update: uncertain")
+eq(who(), "", "  the newcomer isn't ticked")
+reset(three())
+for i = 1, 3 do click(rows[i].check) end
+WoW.inbox = { oil("D", 30.9), oil("C", 28.1) }; event()
+eq(who(), "", "all ticked, two leave and one comes: unticked")
+
+-- The other twin leaves during our take or Return: that isn't our action.
+local function gold(w, d) return { who = w, daysLeft = d, sender = "S", subject = "sold", money = 7 } end
+reset(gold("A", 28.3), gold("B", 28.2))
+click(rows[1].check); click(rows[2].check)
+click(bar.open)
+step()
+eq(last(), "TakeInboxMoney(1)", "both ticked, the first one's gold asked for")
+gone(2)
+check(Ops.Pending(), "  the other leaves: the take isn't confirmed")
+eq(Ops.Stats().money, 0, "  no gold counted")
+step(6)
+eq(Ops.Kind(), nil, "  it stops")
+reset(oil("A", 28.3), oil("B", 28.2))
+click(rows[1].icon)
+step(); gone(2)
+eq(Ops.Kind(), "return", "the other leaves during a Return: not confirmed")
+step(6)
+
+-- The mail under the press, not the one under the release.
+local function down(b) b._scripts.OnMouseDown(b, "LeftButton") end
+reset(oil("A", 28.3), oil("B", 28.2))
+down(rows[2].icon)
+table.insert(WoW.inbox, 1, other(30)); event()
+click(rows[2].icon)
+step()
+eq(last(), "ReturnInboxItem(3)", "the rows move while the icon is held: the mail pressed is returned")
+reset(oil("A", 28.3), oil("B", 28.2))
+down(rows[2].check)
+table.insert(WoW.inbox, 1, other(30)); event()
+click(rows[2].check)
+eq(who(), "B", "  the same for a checkbox")
+click(rows[2].check)
+eq(who(), "A,B", "  and the press is used once")
+
+reset(oil("A", 28.3), oil("B", 28.2))
+down(rows[2].check)
+table.insert(WoW.inbox, 1, other(30)); event()
+rows[2].check._scripts.OnMouseDown(rows[2].check, "RightButton")
+click(rows[2].check)
+eq(who(), "B", "  a right press meanwhile doesn't replace it")
+
+-- The first of a whole group goes; and what our own action took out is known.
+reset(three())
+for i = 1, 3 do click(rows[i].check) end
+gone(1)
+eq(who(), "B,C", "all ticked, the first leaves: the others stay ticked")
+reset(three())
+do
+    local s, set = GM.Scan.Inbox(), {}
+    GM.Picks.Tick(set, s, { s.mails[1], s.mails[3] }, true)
+    GM.Picks.Acted(set, s.mails[2].fp, 2)
+    table.remove(WoW.inbox, 3)
+    eq(#select(2, GM.Picks.Indices(set, GM.Scan.Inbox())), 0, "the mail acted on is still there, another gone: no tick")
+end
+
+-- The page repainted with the same ages, then they catch up.
+reset(three())
+WoW.now = WoW.now + 10; event()
+shift(10 / 86400)
+click(rows[2].check)
+eq(who(), "B", "ages refreshed late: the first click works")
 
 -- A unique ticked mail starts loading again as its twin arrives.
 reset(oil("A", 28.3), other())

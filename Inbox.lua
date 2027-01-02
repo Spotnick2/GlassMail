@@ -42,6 +42,8 @@ local RETURN_ICON = "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up"
 local DELETE_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
 local LOADING = "Loading..."
 local TWIN = "Identical to another mail, but their letters may differ: open it to delete it"
+local EXPIRING = "One of several identical mails, and one is about to expire: tick them all (ctrl-click or shift-click from"
+    .. " another mail), or open the letter"
 local WAITING = "Waiting for mail to load"
 local AMBER = { 1, 0.7, 0.28 }
 local TINT_ALPHA = 0.16
@@ -52,7 +54,8 @@ local NOTICE_Y = -34
 Inbox.RECALL_SURE = "Glass Mail: you asked to send this back"
 Inbox.RECALL_POSSIBLE = "Glass Mail: this could be a mail you asked to send back. Check it before returning it."
 
-local rows = {}              -- [i] = { check, icon, tint, fp, index, action, loading, twin, recall }
+local rows = {}              -- [i] = { check, icon, tint, fp, index, action, loading, twin,
+                             --         expiring, recall, pressed }
 local rowOf = {}             -- Blizzard's MailItemNButton -> i (our table, nothing written on theirs)
 local selected = {}          -- a Core/Picks.lua set
 local anchor = {}            -- another: the last plainly clicked mail, for shift ranges
@@ -184,7 +187,8 @@ local function refresh()
         else
             row.check:Show()
             row.check:SetChecked(ticks[m.index] == true)
-            row.check:SetEnabled(not row.loading and idle)
+            row.expiring = not row.loading and Picks.Expiring(snap, m)
+            row.check:SetEnabled(not row.loading and not row.expiring and idle)
             row.action = m.fp and Ops.RowAction(m) or nil
             row.twin = row.action == "delete" and counts[m.fp] > 1
             row.icon:SetShown(row.action ~= nil)
@@ -193,7 +197,7 @@ local function refresh()
                 row.icon:SetNormalTexture(file)
                 row.icon:SetDisabledTexture(file)   -- greyed: a Button has no disabled look of its own
                 row.icon:GetDisabledTexture():SetDesaturated(true)
-                row.icon:SetEnabled(ready and not row.twin)
+                row.icon:SetEnabled(ready and not row.twin and not row.expiring)
             end
         end
     end
@@ -216,35 +220,52 @@ local function refresh()
     report()
 end
 
--- The mail a row was painted with, found again in a fresh scan as a tick is,
--- and its position there; nil when it is gone or can't be told from a twin
--- (nothing is done then).
-local function mailOf(row)
-    local painted = {}
+-- The mail a row shows now, as a tick of its own, and its action.
+local function painted(row)
+    local p = { action = row.action, set = {} }
     for _, m in ipairs(snap.mails) do
-        if m.fp and m.index == row.index then Picks.Tick(painted, snap, m, true) end
+        if m.fp and m.index == row.index then Picks.Tick(p.set, snap, m, true) end
     end
+    return p
+end
+
+-- A click fires on release, and an update in between may give the row another
+-- mail: the click is for the mail under the press (as in Bag.lua).
+local function press(i, button)
+    if button == "LeftButton" then rows[i].pressed = painted(rows[i]) end
+end
+
+-- The mail clicked, found again in a fresh scan as a tick is, its position
+-- there and its action; nil when it is gone or can't be told from a twin
+-- (nothing is done then).
+local function clicked(row)
+    local p = row.pressed or painted(row)
+    row.pressed = nil
     refresh()
-    local found = select(2, Picks.Indices(painted, snap))
+    local found = select(2, Picks.Indices(p.set, snap))
     if #found ~= 1 then return nil end
-    for k, m in ipairs(snap.mails) do if m == found[1] then return m, k end end
+    for k, m in ipairs(snap.mails) do if m == found[1] then return m, k, p.action end end
 end
 
 -- Plain click toggles; shift adds every eligible mail from the anchor to this
 -- one (inbox order, across pages); ctrl adds every eligible mail from the
 -- same sender.
 local function onCheck(i)
-    local m, to = mailOf(rows[i])
+    local m, to = clicked(rows[i])
     if busy() or Ops.LetterOpen() or not m then return refresh() end
     local start, from = select(2, Picks.Indices(anchor, snap))[1], nil
     for k, other in ipairs(snap.mails) do if other == start then from = k end end
     if IsShiftKeyDown() and from then
         if from > to then from, to = to, from end
-        for k = from, to do Picks.Tick(selected, snap, snap.mails[k], true) end
+        local range = {}
+        for k = from, to do range[#range + 1] = snap.mails[k] end
+        Picks.Tick(selected, snap, range, true)
     elseif IsControlKeyDown() then
+        local theirs = {}
         for _, other in ipairs(snap.mails) do
-            if other.sender == m.sender then Picks.Tick(selected, snap, other, true) end
+            if other.sender == m.sender then theirs[#theirs + 1] = other end
         end
+        Picks.Tick(selected, snap, theirs, true)
     else
         Picks.Tick(selected, snap, m, not Picks.Indices(selected, snap)[m.index])
         anchor = {}
@@ -267,11 +288,9 @@ local function act(kind, m)
 end
 
 local function onIcon(i)
-    local row = rows[i]
-    local action, m = row.action, mailOf(row)
-    if busy() or Ops.LetterOpen() or not snap.resolved or not m or not action or row.action ~= action or row.twin then
-        return
-    end
+    local m, _, action = clicked(rows[i])
+    if busy() or Ops.LetterOpen() or not snap.resolved or not m or not action
+        or (action == "delete" and counts[m.fp] > 1) then return end
     act(action, m)
 end
 
@@ -318,6 +337,7 @@ end
 
 local function why(row)
     if row.loading then return LOADING end
+    if row.expiring then return EXPIRING end
     if API.InCombat() then return "Not in combat" end
     if Ops.Running() then return "Busy: wait for the current action" end
     if Ops.LetterOpen() then return "Close the letter first" end
@@ -408,11 +428,13 @@ function Inbox.Start()
         icon:SetSize(16, 16)
         icon:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", -6, 6)
         icon:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        icon:SetScript("OnMouseDown", function(_, button) press(i, button) end)
         icon:SetScript("OnClick", function() onIcon(i) end)
         icon:SetScript("OnEnter", function() iconTip(i) end)
         local check = control(CreateFrame("CheckButton", nil, inbox, "UICheckButtonTemplate"), item)
         check:SetSize(20, 20)
         check:SetPoint("RIGHT", icon, "LEFT", -2, 0)
+        check:SetScript("OnMouseDown", function(_, button) press(i, button) end)
         check:SetScript("OnClick", function() onCheck(i) end)
         check:SetScript("OnEnter", function() checkTip(i) end)
         -- N2's tint: over the row, under our controls, never taking a click.

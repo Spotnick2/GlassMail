@@ -126,7 +126,7 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
 - **`Core\Picks.lua`**: ticked mails, identical ones included (#95), no frames. A set is
   `[fp] = { size, at, all, days, since }`: places among the twins in inbox order, and the `daysLeft`
   seen at each. `Settle` carries it to a whole scan (a partly ticked group needs the same size and
-  every place aged alike, within the time passed; a fully ticked one only mustn't grow), `Indices`
+  every place aged alike, within the time passed; a fully ticked one may shrink to survivors, by age; `Survivors` also confirms Ops' twins), `Indices`
   reads it without changing it, `Acted` takes out the place our own action removed. When unsure a
   tick is dropped, never moved. Only a scan's own mails go in (`Tick`), or a unique one (`TickOnly`).
 - **`Core\Loot.lua`**: what Open All takes next (`Loot.Next`, money first, then slots from the

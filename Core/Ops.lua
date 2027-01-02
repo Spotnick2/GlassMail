@@ -189,16 +189,28 @@ local function call(fn, ...)
     return ok
 end
 
--- How many of the scan's mails have this one's header: what a take changes
+-- The scan's mails with this one's header: what a take changes
 -- (the money, or the number of attachments), and no link, which may load at
 -- any time. Only for a scan whose headers were all read.
 local function sameHeader(snap, m)
-    local n = 0
+    local list = {}
     for _, o in ipairs(snap.mails) do
         if o.sender == m.sender and o.subject == m.subject and o.money == m.money and o.cod == m.cod
-            and o.wasReturned == m.wasReturned and (o.itemCount or 0) == (m.itemCount or 0) then n = n + 1 end
+            and o.wasReturned == m.wasReturned and (o.itemCount or 0) == (m.itemCount or 0) then list[#list + 1] = o end
     end
-    return n
+    return list
+end
+
+local function sameFingerprint(snap, fp)
+    local list = {}
+    for _, o in ipairs(snap.mails) do if o.fp == fp then list[#list + 1] = o end end
+    return list
+end
+
+-- One fewer than before, and those left aren't the one acted on, by their
+-- ages: a twin that left on its own isn't our action.
+local function oneFewer(list, before, rest, snap)
+    return #list == before - 1 and (not rest or Picks.Survivors(rest, list, snap.time) ~= false)
 end
 
 -- A Return or Delete: the ticked mail as it is now, its rule checked again.
@@ -209,7 +221,7 @@ local function dispatchAct(t, snap)
     local place, size = Picks.Place(snap, m)
     if run.kind == "delete" and size > 1 then return finish("mail changed") end
     run.attempt = { fp = m.fp, place = place, kind = run.kind, before = size, loaded = snap.loaded,
-        deadline = t + Ops.TIMEOUT }
+        rest = Picks.Ages(sameFingerprint(snap, m.fp), m), deadline = t + Ops.TIMEOUT }
     run.lastDispatch = t
     if API.debug then API.Debug(run.kind .. " mail " .. m.index .. " of " .. snap.loaded) end
     if not call(run.kind == "return" and "ReturnInboxItem" or "DeleteInboxItem", m.index) then finish("error") end
@@ -268,8 +280,9 @@ local function dispatch(t)
     for _, it in ipairs(m.items) do
         if action.kind == "item" and it.slot == action.slot then count = it.count end
     end
+    local like = sameHeader(snap, m)
     run.attempt = { mail = m, fp = m.fp, kind = action.kind, itemID = action.itemID, isCurrency = action.isCurrency,
-        count = count, money = m.money, before = sameHeader(snap, m), deadline = t + Ops.TIMEOUT }
+        count = count, money = m.money, before = #like, deadline = t + Ops.TIMEOUT }
     if snap.resolved then run.attempt.fpBefore = Scan.Count(snap)[m.fp] end
     if only then
         -- What the take should leave, to follow the target: not for its last
@@ -279,6 +292,9 @@ local function dispatch(t)
         local residual = not last and Scan.Residual(m, action.kind, action.slot) or nil
         if residual and not Scan.Count(snap)[residual] then run.attempt.residual = residual end
         run.attempt.place = Picks.Place(snap, m)
+        -- Only for a selection: Open All may credit a twin, it remembers none.
+        run.attempt.rest = Picks.Ages(like, m)
+        run.attempt.fpRest = Picks.Ages(sameFingerprint(snap, m.fp), m)
     end
     run.bagSeen = false
     run.lastDispatch = t
@@ -299,19 +315,19 @@ local function resolve()
     local snap = Scan.Inbox()
     if a.kind == "return" or a.kind == "delete" then
         if not snap.resolved then return end   -- a mail still loading confirms nothing
-        if (Scan.Count(snap)[a.fp] or 0) ~= a.before - 1 or snap.loaded ~= a.loaded - 1 then return end
+        if not oneFewer(sameFingerprint(snap, a.fp), a.before, a.rest, snap) or snap.loaded ~= a.loaded - 1 then return end
         run.attempt = nil
         run.acted = { fp = a.fp, place = a.place }
         return finish("done")
     end
-    local after = snap.headers and sameHeader(snap, a.mail)
+    local like = snap.headers and sameHeader(snap, a.mail)
     if API.debug then
-        API.Debug(("inbox update: %s like it, was %d; %d loaded"):format(tostring(after or "unreadable"), a.before,
+        API.Debug(("inbox update: %s like it, was %d; %d loaded"):format(tostring(like and #like or "unreadable"), a.before,
             snap.loaded))
     end
     local counts = Scan.Count(snap)
-    local exact = a.fpBefore and snap.resolved and (counts[a.fp] or 0) == a.fpBefore - 1
-    if after ~= a.before - 1 and not exact then return end
+    local exact = a.fpBefore and snap.resolved and oneFewer(sameFingerprint(snap, a.fp), a.fpBefore, a.fpRest, snap)
+    if not (like and oneFewer(like, a.before, a.rest, snap)) and not exact then return end
     run.attempt = nil
     local only, left = run.opts.only, nil
     if only then

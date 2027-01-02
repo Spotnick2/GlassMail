@@ -8,12 +8,11 @@
 --               days = { the daysLeft seen at each place, or false },
 --               since = when those values were first seen }
 -- On a later scan of the whole inbox:
--- - every twin ticked (a mail without twins too) means "all of these": kept
---   while the group is no larger;
+-- - every twin ticked means "all of these": kept while each one left can be one
+--   of them, by its age. A mail without twins is kept by its fingerprint alone;
 -- - some ticked: kept only while the group has the same size and every place
 --   aged alike since: daysLeft fell by the same amount, and by no more than the
---   time that passed (or not at all: whether it counts down live isn't
---   measured). Other mails in the places, newer or older, break that;
+--   time since those values were first seen (Scan.Inbox). Other mails in the places, newer or older, break that;
 -- - anything else unticks the group: a tick is lost, never moved to a mail the
 --   player didn't tick.
 -- In their last minutes twins can expire on their own, seconds apart, so a tick
@@ -47,12 +46,6 @@ local function ticked(p)
     return n
 end
 
-local function days(mails)
-    local out = {}
-    for i, m in ipairs(mails) do out[i] = m.daysLeft or false end
-    return out
-end
-
 -- A mail still loading could be this one's twin (same sender and subject), or a
 -- header wasn't read at all.
 function Picks.Unsure(snap, m)
@@ -65,25 +58,66 @@ function Picks.Unsure(snap, m)
     return false
 end
 
+-- What mails looked like, to know them again: { days = { daysLeft or false },
+-- since = when those values were first seen }; without the mail `gone`.
+function Picks.Ages(mails, gone)
+    local out = { days = {}, since = math.huge }
+    for _, m in ipairs(mails) do
+        if m ~= gone then
+            table.insert(out.days, m.daysLeft or false)
+            out.since = math.min(out.since, m.since or math.huge)
+        end
+    end
+    return out
+end
+
+-- Whether `mails`, read at time t, can all be among those `ages` were taken
+-- from: in the same order, aged alike, by no more than the time passed. nil
+-- when an age is missing.
+function Picks.Survivors(ages, mails, t)
+    if #mails == 0 then return true end
+    for _, d in ipairs(ages.days) do if not d then return nil end end
+    for _, m in ipairs(mails) do if not m.daysLeft then return nil end end
+    local slack, passed = Picks.DAYS_SLACK, (t - ages.since) / 86400
+    for first = 1, #ages.days - #mails + 1 do
+        local change = mails[1].daysLeft - ages.days[first]
+        if change <= slack and -change <= passed + slack then
+            local i = 2
+            for k = first + 1, #ages.days do
+                if mails[i] and math.abs(mails[i].daysLeft - ages.days[k] - change) <= slack then i = i + 1 end
+            end
+            if i > #mails then return true end
+        end
+    end
+    return false
+end
+
+-- Some of these twins may be in their last minutes.
+local function dying(ages, t)
+    for _, d in ipairs(ages.days) do
+        if d and d - (t - ages.since) / 86400 < Picks.LAST_DAYS then return true end
+    end
+    return false
+end
+
+-- A mail with twins, one of them about to expire: only all of them can be ticked.
+function Picks.Expiring(snap, m)
+    local mails = groups(snap)[m.fp] or {}
+    return #mails > 1 and dying(Picks.Ages(mails), snap.time)
+end
+
 -- The places ticked among `mails`, read at time t, or nil when the group's
 -- ticks are lost.
 local function carry(p, mails, t)
     local n = mails and #mails or 0
     if p.all then
         if n == 0 or n > p.size then return nil end
+        if p.size > 1 and Picks.Survivors(p, mails, t) == false then return nil end
         local all = {}
         for i = 1, n do all[i] = true end
         return all
     end
-    if n ~= p.size then return nil end
-    local low, high = math.huge, -math.huge
-    for i, m in ipairs(mails) do
-        local was = p.days[i]
-        if not was or not m.daysLeft or was < Picks.LAST_DAYS then return nil end
-        low, high = math.min(low, m.daysLeft - was), math.max(high, m.daysLeft - was)
-    end
-    local passed = (t - p.since) / 86400
-    if high > Picks.DAYS_SLACK or high - low > Picks.DAYS_SLACK or -low > passed + Picks.DAYS_SLACK then return nil end
+    if n ~= p.size or dying(p, t) or not Picks.Survivors(p, mails, t) then return nil end
     return p.at
 end
 
@@ -91,8 +125,8 @@ end
 local function renew(p, mails, t)
     local at = carry(p, mails, t)
     if not at then return nil end
-    local seen = days(mails)
-    return { size = #mails, at = at, all = p.all, days = seen, since = seen[1] == p.days[1] and p.since or t }
+    local ages = Picks.Ages(mails)
+    return { size = #mails, at = at, all = p.all, days = ages.days, since = ages.since }
 end
 
 -- The ticked mails of this scan, as { [inbox index] = true } and as a list in
@@ -125,17 +159,26 @@ function Picks.Place(snap, m)
     end
 end
 
--- Tick (on) or untick mail m of this scan, unless it could have a twin still
--- loading. The group's older ticks are checked on this scan first: a mail
--- loading elsewhere keeps Settle from doing it.
-function Picks.Tick(set, snap, m, on)
-    local place, size = Picks.Place(snap, m)
-    if not place or Picks.Unsure(snap, m) then return end
-    local mails, p = groups(snap)[m.fp], set[m.fp]
-    p = p and renew(p, mails, snap.time) or { size = size, at = {}, days = days(mails), since = snap.time }
-    p.at[place] = on or nil
-    p.all = ticked(p) == size
-    set[m.fp] = next(p.at) and p or nil
+-- Tick (on) or untick mails of this scan, one or a list, unless one could have
+-- a twin still loading. A list ticks a whole group at once. The group's older
+-- ticks are checked on this scan first: a mail loading elsewhere keeps Settle
+-- from doing it.
+function Picks.Tick(set, snap, what, on)
+    local g, fresh = groups(snap), {}
+    for _, m in ipairs(what.index and { what } or what) do
+        local place, size = Picks.Place(snap, m)
+        if place and not Picks.Unsure(snap, m) then
+            local p = fresh[m.fp] or set[m.fp] and renew(set[m.fp], g[m.fp], snap.time)
+            if not p then
+                p = Picks.Ages(g[m.fp])
+                p.size, p.at = size, {}
+            end
+            fresh[m.fp] = p
+            p.at[place] = on or nil
+            p.all = ticked(p) == size
+            set[m.fp] = next(p.at) and p or nil
+        end
+    end
 end
 
 -- A mail that is the only one with this fingerprint.

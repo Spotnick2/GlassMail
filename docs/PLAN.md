@@ -45,7 +45,9 @@ review's main corrections are listed at the end.
   - **Identical mails (#95, `Core/Picks.lua`).** A tick is a fingerprint, a place among its twins
     in inbox order, and the `daysLeft` at each place. Some of a group ticked: kept only while the
     group has the same size and every place aged alike, by no more than the time passed. All
-    ticked: kept while the group doesn't grow. Our own confirmed action takes its place out.
+    ticked: kept while each one left can be one of them, by its age. A take or Return of a twin
+    is confirmed only if those left aren't the one acted on. A click is for the mail under the
+    press. Our own confirmed action takes its place out.
     Anything else unticks the group. So do a twin's last 10 minutes (some ticked). Left open on purpose: twins that expire within 1.7 s of each
     other, and someone else's changes that shift every place by less than the time since the last
     change; the cost is an identical mail opened or returned in place of the ticked one.

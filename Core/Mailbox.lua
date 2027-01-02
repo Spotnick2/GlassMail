@@ -24,11 +24,23 @@ local function ready() return LM ~= nil and LM.Ready() end
 local function unreadable() return { loaded = 0, total = 0, mails = {}, resolved = false, headers = false } end
 
 -- The loaded inbox: { loaded, total, mails, resolved, headers } (LM.ScanInbox),
--- and `time`, when it was read (GetTime).
+-- and `time`, when it was read (GetTime). Each mail has `since`: when its
+-- daysLeft value was first seen. Whether the client counts it down live or
+-- only when it refreshes the inbox isn't measured; either way the value was
+-- right at `since`.
+local firstSeen = {}
 function Scan.Inbox()
     if not ready() then return unreadable() end
     local snap = LM.ScanInbox()
     snap.time = GetTime()
+    local seen = {}
+    for _, m in ipairs(snap.mails) do
+        if m.daysLeft then
+            m.since = firstSeen[m.daysLeft] or snap.time
+            seen[m.daysLeft] = m.since
+        end
+    end
+    firstSeen = seen
     return snap
 end
 
