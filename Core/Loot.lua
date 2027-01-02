@@ -118,7 +118,9 @@ local function mailAction(m, bags, opts, chosen)
 end
 
 -- The next action, or nil: from the oldest loaded mail (the inbox lists the
--- newest first), or from the newest with opts.order "newest". Each call walks
+-- newest first), or from the newest with opts.order "newest". Oldest by
+-- arrival, not by expiry: AH mail lasts 30 days and player mail 31, so a newer
+-- AH mail can expire up to a day before an older player mail. Each call walks
 -- its own scan, so a mail removed in between shifts nothing.
 function Loot.Next(snap, bags, opts)
     local chosen = opts.only and (GM.Picks.Indices(opts.only, snap))
