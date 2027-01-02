@@ -14,6 +14,8 @@
   the mailbox changes so that Glass Mail can't tell which one you ticked, it unticks them instead
   of guessing. Delete still needs the letter open when several mails look the same, since their
   letters may differ.
+- **The oldest mail is taken first**, the one at the end of the inbox. It used to be the newest.
+  Right-click Open All to choose: the order also holds for Open (n) and the item grid.
 
 ## v1.2.0
 

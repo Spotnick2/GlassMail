@@ -8,7 +8,7 @@ Auction sales to collect? Materials scattered across a dozen letters? Can't reme
 
 ## Collect what you want, in a few clicks
 
-**Open All** has filters for Auction House, system and player mail, and can keep a few bag slots free. Or tick the mails you want (shift-click for a range, ctrl-click for everything from one sender), then open them or send them back in one go.
+**Open All** has filters for Auction House, system and player mail, and can keep a few bag slots free. It takes the oldest mail first, or the newest if you prefer. Or tick the mails you want (shift-click for a range, ctrl-click for everything from one sender), then open them or send them back in one go.
 
 Beside the inbox, **one grid shows every item in your mailbox**, identical items grouped with their total. Search it by name, and click an item to collect every copy. COD and GM mail are always left for you.
 

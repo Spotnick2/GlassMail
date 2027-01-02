@@ -34,7 +34,8 @@ opens a mailbox, the mail is highlighted and a Return button under the mail wind
 in one click. If two mails could be it, both are highlighted and you choose.
 
 **Collect what you want.** Open All has filters for Auction House, system and player mail, and
-can keep 0, 2, 5 or 10 bag slots free. Or tick individual mails: shift-click selects a range,
+can keep 0, 2, 5 or 10 bag slots free. It takes the oldest mail first, or the newest if you prefer
+(right-click the button). Or tick individual mails: shift-click selects a range,
 ctrl-click everything from that sender, then Open the selection or Return it one mail at a time.
 COD and GM mail are left for you to handle.
 

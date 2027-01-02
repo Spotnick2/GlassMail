@@ -130,8 +130,8 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   twin Ops acted on is the one gone (strictly in a twin's last 10 minutes, or when an age is missing), `Indices`
   reads it without changing it, `Acted` takes out the place our own action removed. When unsure a
   tick is dropped, never moved. Only a scan's own mails go in (`Tick`), or a unique one (`TickOnly`).
-- **`Core\Loot.lua`**: what Open All takes next (`Loot.Next`, money first, then slots from the
-  lowest) and whether an item fits (`Loot.Fits`: unlocked partial stacks, a specialty bag of its
+- **`Core\Loot.lua`**: what Open All takes next (`Loot.Next`, from the oldest loaded mail, or the newest with
+  `opts.order`, setting `openOrder`; in a mail, money first, then slots from the lowest) and whether an item fits (`Loot.Fits`: unlocked partial stacks, a specialty bag of its
   family, general slots above `keepFree`; unknown when not cached). Bags 0-4.
 - **`Core\Ops.lua`**: the one owner of mail actions. One run, one attempt at a time, confirmed only
   from the inbox: for a take, exactly one mail fewer has the acted-on one's header (sender, subject,

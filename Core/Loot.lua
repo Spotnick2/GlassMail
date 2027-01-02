@@ -13,6 +13,7 @@ local Loot = {}
 GM.Loot = Loot
 
 Loot.KEEP_FREE = { 0, 2, 5, 10 }
+Loot.ORDERS = { "oldest", "newest" }   -- which loaded mail is taken first
 
 -- { general = free general slots, specialty = { { free, family }, ... },
 --   stacks = { [itemID] = { stackCount, ... } } } over the unlocked stacks.
@@ -116,11 +117,17 @@ local function mailAction(m, bags, opts, chosen)
     return nil, why
 end
 
--- The next action in inbox order, or nil.
+-- The next action, or nil: from the oldest loaded mail (the inbox lists the
+-- newest first), or from the newest with opts.order "newest". Oldest by
+-- arrival, not by expiry: AH mail lasts 30 days and player mail 31, so a newer
+-- AH mail can expire up to a day before an older player mail. Each call walks
+-- its own scan, so a mail removed in between shifts nothing.
 function Loot.Next(snap, bags, opts)
     local chosen = opts.only and (GM.Picks.Indices(opts.only, snap))
-    for _, m in ipairs(snap.mails) do
-        local action = mailAction(m, bags, opts, chosen)
+    local first, last, step = #snap.mails, 1, -1
+    if opts.order == "newest" then first, last, step = 1, #snap.mails, 1 end
+    for i = first, last, step do
+        local action = mailAction(snap.mails[i], bags, opts, chosen)
         if action then return action end
     end
 end

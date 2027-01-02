@@ -23,6 +23,7 @@ local function inbox()
 end
 inbox()
 local GM = loadAddon()
+GM.Settings.SetOpenOrder("newest")   -- the scenarios read top down; the default is test_order.lua's
 local Bag, Ops = GM.Bag, GM.Ops
 local T = GM._test.bag
 local function step(dt) WoW.now = WoW.now + (dt or 0.2); WoW.tick(dt or 0.2) end

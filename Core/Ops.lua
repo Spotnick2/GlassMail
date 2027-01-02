@@ -132,12 +132,13 @@ local function start(kind, opts, onStop, onChange)
     return true
 end
 
--- Start an Open All run. opts: { types = { ah, system, player }, keepFree };
+-- Start an Open All run. opts: { types = { ah, system, player }, keepFree,
+-- order } (order: Core/Loot.lua, the same for every run that takes);
 -- onStop(run) gets { stats, stopReason, tally, more }; onChange() after each
 -- confirmed step. False if a run is already active, a letter is open, or in
 -- gamepad UI mode.
 function Ops.OpenAll(opts, onStop, onChange)
-    return start("openall", { types = opts.types, keepFree = opts.keepFree, failed = {} }, onStop, onChange)
+    return start("openall", { types = opts.types, keepFree = opts.keepFree, order = opts.order, failed = {} }, onStop, onChange)
 end
 
 -- Take from the selected mails only (a Core/Picks.lua set, copied): no type
@@ -146,7 +147,7 @@ end
 -- told from another mail);
 -- onStop's run.opts.only is what is left of the selection.
 function Ops.OpenSelected(set, opts, onStop, onChange)
-    return start("selected", { only = Picks.Copy(set), keepFree = opts.keepFree, failed = {} }, onStop, onChange)
+    return start("selected", { only = Picks.Copy(set), keepFree = opts.keepFree, order = opts.order, failed = {} }, onStop, onChange)
 end
 
 -- I4: take every copy of these items (a set of itemIDs, copied) across the
@@ -155,7 +156,7 @@ end
 function Ops.TakeItems(ids, opts, onStop, onChange)
     local items = {}
     for id in pairs(ids) do items[id] = true end
-    return start("items", { items = items, keepFree = opts.keepFree, failed = {} }, onStop, onChange)
+    return start("items", { items = items, keepFree = opts.keepFree, order = opts.order, failed = {} }, onStop, onChange)
 end
 
 -- Return or delete one mail: a set with that one tick, or the fingerprint of a

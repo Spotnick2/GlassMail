@@ -1,8 +1,9 @@
 -- OpenAll.lua: I1, Open All with filters, in place of Blizzard's button.
 --
 -- Left-click starts or stops a Core/Ops run; right-click opens the filters
--- (Auction House, system mail, player mail, and how many general bag slots
--- to keep free). The stock InboxFrame.OpenAllMail is hidden in mouse mode,
+-- (Auction House, system mail, player mail), which mail goes first, and how
+-- many general bag slots to keep free; those two hold for Open (n) and the
+-- item grid too. The stock InboxFrame.OpenAllMail is hidden in mouse mode,
 -- on every show (it comes back on every mailbox open and /reload, session 3).
 -- In gamepad UI mode, Blizzard hides it itself and drives it from a footer
 -- binding: we leave it alone there and don't offer ours. Reasoned, not
@@ -27,7 +28,8 @@ end
 
 local function opts()
     local db = GM.db
-    return { types = { ah = db.openAH, system = db.openSystem, player = db.openPlayer }, keepFree = db.keepFree }
+    return { types = { ah = db.openAH, system = db.openSystem, player = db.openPlayer }, keepFree = db.keepFree,
+        order = db.openOrder }
 end
 
 local function money(c) return C_CurrencyInfo.GetCoinTextureString(c) end
@@ -114,6 +116,8 @@ end
 
 local TYPES = { { "openAH", "Auction House" }, { "openSystem", "System mail" }, { "openPlayer", "Player mail" } }
 
+local ORDERS = { oldest = "Oldest mail", newest = "Newest mail" }
+
 local function menu(owner)
     if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
     local ok, err = pcall(MenuUtil.CreateContextMenu, owner, function(_, root)
@@ -121,6 +125,11 @@ local function menu(owner)
         for _, t in ipairs(TYPES) do
             root:CreateCheckbox(t[2], function() return GM.db[t[1]] end,
                 function() GM.Settings.SetOpenFilter(t[1], not GM.db[t[1]]) end)
+        end
+        root:CreateTitle("Take first")
+        for _, o in ipairs(Loot.ORDERS) do
+            root:CreateRadio(ORDERS[o], function(v) return GM.db.openOrder == v end,
+                function(v) GM.Settings.SetOpenOrder(v) end, o)
         end
         root:CreateTitle("Keep bag slots free")
         for _, n in ipairs(Loot.KEEP_FREE) do
