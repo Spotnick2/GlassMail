@@ -1,7 +1,8 @@
--- Bank.lua: N1's frames (docs/PLAN.md, "N1: the bank character"): the button
--- on the Send tab's title bar that fills an empty draft for the bank (and,
--- for keep N exactly, prepares the split stacks first), the chat line at the
--- mailbox, and the Bank page in the Glass Mail window.
+-- Bank.lua: N1's frames (docs/PLAN.md, "N1: the bank character" and "N1b: a
+-- character per rule"): the button on the Send tab's title bar, which opens the
+-- drawer: one row per character with something to receive, a click filling an
+-- empty draft for them (and, for keep N exactly, preparing the split stacks
+-- first); the chat line at the mailbox; the Bank page in the Glass Mail window.
 --
 -- We never send: the player presses Blizzard's Send. Our code only lifts
 -- stacks from the bags onto the draft's attachment slots, as the player's own
@@ -16,7 +17,7 @@
 GlassMail = GlassMail or {}
 local GM = GlassMail
 local API, Bank, Ops, Registry, Names = GM.API, GM.Bank, GM.Ops, GM.Registry, GM.Names
-local Glass = GM.Glass
+local Glass, Skin, Address = GM.Glass, GM.Skin, GM.Address
 local BankUI = {}
 GM.BankUI = BankUI
 
@@ -33,11 +34,11 @@ local function safely(key, fn)
     end
 end
 
-local button
+local button, panel, ui   -- the title bar's button, and the drawer
 local visit = 0           -- bumped at each mailbox open
 local pendingSend         -- { token } between a send and its answer
 local sendToken = 0
-local prepared            -- { token, state = "preparing" | "ready", splits, batch }
+local prepared            -- { token, state = "preparing" | "ready", splits, batch, dest }
 local prepToken = 0
 local lockedSend = false  -- Blizzard's refund confirmation is up (MAIL_LOCK_SEND_ITEMS)
 
@@ -139,62 +140,134 @@ local function sum(list)
     return n
 end
 
--- mode ("fill", "prepare", "preparing", "off"), the tooltip text, and the
--- bank and what the click would use.
-function BankUI.State()
-    local bank, why = Bank.For()
-    if not bank then return "off", why end
-    if API.InCombat() then return "off", "Not in combat.", bank end
+local GENERIC = "Interface\\Icons\\INV_Misc_Bag_10"
+local ruleText   -- a rule's item or category name, below
+
+-- Why no row can be clicked now, or nil.
+local function offWhy()
+    if API.InCombat() then return "Not in combat." end
     if prepared and prepared.state == "preparing" then
-        return "preparing", "Preparing: waiting for the bags to show the split stacks.", bank
+        return "Preparing: waiting for the bags to show the split stacks.", true
     end
-    if Ops.Running() then return "off", "Busy: wait for the current mail action.", bank end
-    if pendingSend then return "off", "Waiting for the last send to go through.", bank end
-    if cursorHas() then return "off", "Put down what the cursor holds first.", bank end
-    local empty, w = draftEmpty()
-    if not empty then return "off", w, bank end
-    if prepared and prepared.state == "ready" then
-        return "fill", "Fill for " .. bank.name .. ": " .. count(sum(prepared.batch), "item") .. ", prepared. Then check the "
-            .. "draft and press Send.", bank, prepared.batch, true
-    end
-    local plan = Bank.Plan()
-    if #plan.splits > 0 then
-        return "prepare", "Prepare for " .. bank.name .. ": split " .. count(#plan.splits, "stack") .. " into empty bag "
-            .. "slots, so the rest stays as you set it. Then click again to fill.", bank, plan
-    end
-    if #plan.attach > 0 then
-        return "fill", "Fill for " .. bank.name .. ": " .. count(plan.units, "item") .. " in " .. count(#plan.attach, "stack")
-            .. (plan.left > 0 and (", " .. plan.left .. " more after this mail") or "")
-            .. ". Then check the draft and press Send.", bank, plan.attach, false
-    end
-    return "off", "Nothing for " .. bank.name .. " in your bags.", bank
+    if Ops.Running() then return "Busy: wait for the current mail action." end
+    if pendingSend then return "Waiting for the last send to go through." end
+    if cursorHas() then return "Put down what the cursor holds first." end
+    local empty, why = draftEmpty()
+    if not empty then return why end
 end
 
--- Only while the button can be seen (#82): its events (item data loads, the
--- cursor, the bags) fire all session long, and each state reads every
--- character and the bags. Its OnShow catches up. Each read keeps the draft's
--- boxes as it saw them, for the OnUpdate's recheck to compare with.
+-- "34 Herb, 12 Copper Ore": what goes there in all, by rule.
+local function kindsText(kinds)
+    local parts = {}
+    for i, k in ipairs(kinds) do parts[i] = k.units .. " " .. ruleText(k.rule) end
+    return table.concat(parts, ", ")
+end
+
+-- The drawer's rows, by name: { key, name, class, label, mode, text, plan,
+-- batch }. mode: "fill", "prepare", "preparing" or "off"; text: what a click
+-- does, or why not. Then why every row is off (nil when they aren't), and why
+-- some items go nowhere.
+function BankUI.Rows()
+    local off, preparing = offWhy()
+    local plans, homeless = Bank.Plans()
+    local rows = {}
+    for i, plan in ipairs(plans) do
+        local name = plan.dest.name
+        local row = { key = plan.dest.key, name = name, class = plan.dest.class, label = kindsText(plan.kinds), plan = plan }
+        rows[i] = row
+        if plan.why then
+            row.mode, row.text = "off", plan.why
+        elseif off then
+            row.mode, row.text = preparing and prepared.dest.key == row.key and "preparing" or "off", off
+        elseif prepared and prepared.dest.key == row.key then
+            row.mode, row.batch = "fill", prepared.batch
+            row.text = "Fill for " .. name .. ": " .. count(sum(prepared.batch), "item")
+                .. ", prepared. Then check the draft and press Send."
+        elseif #plan.splits > 0 then
+            row.mode = "prepare"
+            row.text = "Prepare for " .. name .. ": split " .. count(#plan.splits, "stack") .. " into empty bag slots, so "
+                .. "the rest stays as you set it. Then click again to fill."
+        else
+            row.mode = "fill"
+            row.text = "Fill for " .. name .. ": " .. count(plan.units, "item") .. " in " .. count(#plan.attach, "stack")
+                .. (plan.left > 0 and (", " .. plan.left .. " more after this mail") or "")
+                .. ". Then check the draft and press Send."
+        end
+    end
+    -- While its stacks are split they are locked, and may leave its plan empty.
+    if preparing then
+        local there = false
+        for _, row in ipairs(rows) do there = there or row.key == prepared.dest.key end
+        if not there then
+            rows[#rows + 1] = { key = prepared.dest.key, name = prepared.dest.name, class = prepared.dest.class,
+                label = count(sum(prepared.batch), "item"), mode = "preparing", text = off }
+            table.sort(rows, function(a, b) return a.name < b.name end)
+        end
+    end
+    return rows, off, homeless
+end
+
+-- One row's mode and text, by its key (the first row without one); "off" and
+-- why when there is none.
+function BankUI.State(key)
+    local rows, off, homeless = BankUI.Rows()
+    for _, row in ipairs(rows) do
+        if key == nil or row.key == key then return row.mode, row.text, row end
+    end
+    return "off", off or homeless or "Nothing to send in your bags."
+end
+
+--------------------------------------------------------------------------------
+-- The drawer
+--------------------------------------------------------------------------------
+
+local DRAWER_ROWS, DRAWER_ROW_H, DRAWER_W = 8, 38, 260
+local rows, first = {}, 0
+
+local function showTip(b)
+    local row = b.row
+    if not row then return end
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    GameTooltip:SetText(row.name)
+    GameTooltip:AddLine(row.label, 1, 1, 1, true)
+    GameTooltip:AddLine(row.text, 0.6, 0.6, 0.6, true)
+    GameTooltip:Show()
+end
+
+-- Only while the drawer can be seen (#82): its events (item data loads, the
+-- cursor, the bags) fire all session long, and each read takes every character
+-- and the bags. Its OnShow catches up. Each read keeps the draft's boxes as it
+-- saw them, for the OnUpdate's recheck to compare with.
 local seenBoxes = {}
 local function refresh()
-    if not (button and button:IsVisible()) then return end
+    if not (panel and panel:IsVisible()) then return end
     seenBoxes[1], seenBoxes[2], seenBoxes[3], seenBoxes[4] = draftBoxes()
-    local mode = BankUI.State()
-    local on = mode == "fill" or mode == "prepare"
-    button:SetEnabled(on)
-    local tex = button:GetNormalTexture()
-    if tex then tex:SetDesaturated(not on) end
-    if GameTooltip:IsOwned(button) then BankUI.Tip(button) end
+    local off, homeless
+    rows, off, homeless = BankUI.Rows()
+    first = math.max(0, math.min(first, #rows - DRAWER_ROWS))
+    for i, b in ipairs(ui.rows) do
+        local row = rows[first + i]
+        b.row = row
+        b:SetShown(row ~= nil)
+        if row then
+            local on = row.mode == "fill" or row.mode == "prepare"
+            b:SetEnabled(on)
+            b:SetAlpha(on and 1 or 0.5)
+            local r, g, bl = Address.ClassColor(row.class)
+            b.name:SetText(row.name)
+            b.name:SetTextColor(r or 1, g or 1, bl or 1)
+            b.label:SetText(row.mode == "prepare" and ("Split first: " .. row.label)
+                or row.mode == "preparing" and "Preparing..." or row.label)
+            if GameTooltip:IsOwned(b) then showTip(b) end
+        end
+    end
+    ui.empty:SetText(#rows == 0 and "Nothing to send in your bags" or "")
+    ui.note:SetText(GREY .. (#rows > 0 and off or homeless or (#rows > 0 and "Click a name to fill a mail, then press Send."
+        or "What goes where: the Bank page.")) .. "|r")
 end
 BankUI.Refresh = refresh
 
-function BankUI.Tip(self)
-    local mode, text = BankUI.State()
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText("Glass Mail: the bank")
-    GameTooltip:AddLine(text or "", 1, 1, 1, true)
-    if mode == "off" or mode == "preparing" then GameTooltip:AddLine("Rules: /gmail bank", 0.6, 0.6, 0.6) end
-    GameTooltip:Show()
-end
+function BankUI.Close() if panel then panel:Hide() end end
 
 --------------------------------------------------------------------------------
 -- Fill and Prepare (inside the click: nothing is scheduled)
@@ -250,34 +323,35 @@ local function verify(list)
 end
 
 -- After Prepare: every remembered stack still there, and each item's units
--- outside the batch still meet its keep (Codex's round 5).
-local function stillPrepared(batch)
+-- outside the batch still meet its keep (Codex's round 5), and its rule still
+-- sends it to that character.
+local function stillPrepared(batch, dest)
     local ids, sent = {}, {}
     for _, s in ipairs(batch) do
         if not holds(s) then return false end
         if not sent[s.itemID] then ids[#ids + 1] = s.itemID end
         sent[s.itemID] = (sent[s.itemID] or 0) + s.count
     end
-    local totals = Bank.Totals(ids)
+    local totals, goes = Bank.Totals(ids), Bank.Destinations(ids)
     for _, id in ipairs(ids) do
         local rule = Bank.Rule(id)
-        if not (rule and totals[id] and totals[id] - sent[id] >= rule.keep) then return false end
+        if not (rule and goes[id] == dest.key and totals[id] and totals[id] - sent[id] >= rule.keep) then return false end
     end
     return true
 end
 
-local function fill(bank, list, fromPrepare)
+local function fill(dest, list, fromPrepare)
     if fromPrepare then
-        local ok = stillPrepared(list)
+        local ok = stillPrepared(list, dest)
         prepared = nil
         if not ok then return say("Your bags changed since Prepare: click again to plan anew.") end
     end
-    rawget(_G, "SendMailNameEditBox"):SetText(bank.name)
+    rawget(_G, "SendMailNameEditBox"):SetText(dest.name)
     local done = {}
     for _, s in ipairs(list) do
         local why = attachOne(s)
         if why then
-            say("Stopped filling for " .. bank.name .. ": " .. why .. ".")
+            say("Stopped filling for " .. dest.name .. ": " .. why .. ".")
             break
         end
         done[#done + 1] = s
@@ -286,6 +360,7 @@ local function fill(bank, list, fromPrepare)
 end
 
 local function prepare(plan)
+    prepared = nil   -- another character's batch: its stacks stay in the bags
     local list = {}
     for _, sp in ipairs(plan.splits) do
         local src, dest = sp.source, sp.dest
@@ -324,7 +399,7 @@ local function prepare(plan)
     end
     prepToken = prepToken + 1
     local token = prepToken
-    prepared = { token = token, state = "preparing", splits = list, batch = batch }
+    prepared = { token = token, state = "preparing", splits = list, batch = batch, dest = plan.dest }
     C_Timer.After(PREPARE_S, function()
         if prepared and prepared.token == token and prepared.state == "preparing" then
             forget("The split stacks didn't show in your bags in time. Nothing was lost: click again.")
@@ -353,14 +428,103 @@ local function advance()
 end
 BankUI._advance = advance
 
-local function onClick()
-    local mode, _, bank, what, fromPrepare = BankUI.State()
+-- A click on a character's row, planned anew from the bags as they are now.
+local function act(key)
+    local mode, _, row = BankUI.State(key)
     if mode == "fill" then
-        fill(bank, what, fromPrepare)
+        if not row.batch then prepared = nil end
+        fill(row.plan.dest, row.batch or row.plan.attach, row.batch ~= nil)
     elseif mode == "prepare" then
-        prepare(what)
+        prepare(row.plan)
     end
     refresh()
+end
+
+local function newDrawerRow(parent, i)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetHeight(DRAWER_ROW_H - 2)
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(i - 1) * DRAWER_ROW_H)
+    b:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -(i - 1) * DRAWER_ROW_H)
+    b.name = Glass.Font(b, 13, "LEFT")
+    b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 6, -3)
+    b.label = Glass.Font(b, 11, "LEFT")
+    b.label:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -2)
+    b.label:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+    b.label:SetWordWrap(false)
+    b:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
+    b:SetMotionScriptsWhileDisabled(true)
+    -- The click is for the character under the press: a refresh in between may
+    -- give the row another one (as in Bag.lua).
+    b:SetScript("OnMouseDown", function(_, mouse) if mouse == "LeftButton" then b.pressed = b.row and b.row.key end end)
+    b:SetScript("OnClick", safely("bank fill", function()
+        local key = b.pressed or b.row and b.row.key
+        b.pressed = nil
+        if key then act(key) end
+    end))
+    b:SetScript("OnEnter", showTip)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+end
+
+-- Beside the mail window, where the address book opens: one closes the other.
+local function build()
+    local frame, mail = rawget(_G, "SendMailFrame"), rawget(_G, "MailFrame")
+    panel = CreateFrame("Frame", nil, frame)
+    panel:SetWidth(DRAWER_W)
+    panel:SetPoint("TOPLEFT", mail, "TOPRIGHT", 2, 0)
+    panel:SetPoint("BOTTOMLEFT", mail, "BOTTOMRIGHT", 2, 0)
+    panel:EnableMouse(true)
+    panel:Hide()
+    Skin.AddWindow(panel, true)
+    ui = { rows = {} }
+    local content = CreateFrame("Frame", nil, panel)
+    content:SetAllPoints(panel)
+    content:SetFrameLevel(Glass.ContentLevel(panel))
+    local title = Glass.Font(content, 14, "LEFT")
+    title:SetPoint("TOPLEFT", content, "TOPLEFT", 10, -8)
+    title:SetText("Send to your characters")
+    local x = CreateFrame("Button", nil, content, "UIPanelCloseButton")
+    x:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
+    x:SetScript("OnClick", BankUI.Close)
+    local list = CreateFrame("Frame", nil, content)
+    list:SetPoint("TOPLEFT", content, "TOPLEFT", 6, -34)
+    list:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, -34)
+    list:SetHeight(DRAWER_ROWS * DRAWER_ROW_H)
+    list:EnableMouseWheel(true)
+    list:SetScript("OnMouseWheel", function(_, delta) first = first - delta; refresh() end)
+    for i = 1, DRAWER_ROWS do ui.rows[i] = newDrawerRow(list, i) end
+    ui.list = list
+    ui.empty = Glass.Font(list, 12, "CENTER")
+    ui.empty:SetPoint("TOP", list, "TOP", 0, -20)
+    ui.rules = API.Button(content, "Bank page", 90, function() GM.Window.ShowBank() end)
+    ui.rules:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -10, 8)
+    ui.note = Glass.Font(content, 11, "LEFT")
+    ui.note:SetPoint("BOTTOMLEFT", content, "BOTTOMLEFT", 10, 36)
+    ui.note:SetPoint("RIGHT", content, "RIGHT", -10, 0)
+    ui.note:SetWordWrap(true)
+    panel:SetScript("OnShow", safely("bank show", refresh))
+    -- The draft's text and money boxes change without an event: a light
+    -- recheck while the drawer shows, which reads the state only when a box
+    -- changed since the last read, whatever made it (#82: a state read was
+    -- 57 KB, twice a second 7 MB a minute).
+    local since = 0
+    panel:SetScript("OnUpdate", function(_, elapsed)
+        since = since + elapsed
+        if since < 0.5 then return end
+        since = 0
+        local s, b, c, d = draftBoxes()
+        if s ~= seenBoxes[1] or b ~= seenBoxes[2] or c ~= seenBoxes[3] or d ~= seenBoxes[4] then refresh() end
+    end)
+    -- The Send tab or the mailbox going closes it, not just hides it.
+    frame:HookScript("OnHide", BankUI.Close)
+end
+
+function BankUI.Toggle()
+    if not panel then build() end
+    if panel:IsShown() then return BankUI.Close() end
+    Address.Close()
+    first = 0
+    panel:Show()
 end
 
 --------------------------------------------------------------------------------
@@ -370,10 +534,16 @@ end
 -- Once per visit: it runs only from MAIL_SHOW.
 local function notice()
     if not GM.db.bankNotice then return end
-    local bank = Bank.For()
-    if not bank then return end
-    local units = Bank.Available()
-    if units > 0 then say(count(units, "item") .. " ready for " .. bank.name .. " (Fill on the Send tab).") end
+    local units, names = 0, {}
+    for _, plan in ipairs((Bank.Plans())) do
+        if not plan.why then
+            units = units + plan.units + plan.left
+            names[#names + 1] = plan.dest.name
+        end
+    end
+    if units == 0 then return end
+    say(count(units, "item") .. " ready for " .. (#names == 1 and names[1] or (#names .. " characters"))
+        .. " (the bank button on the Send tab).")
 end
 
 --------------------------------------------------------------------------------
@@ -396,7 +566,8 @@ local function categoryName(c)
 end
 BankUI.CategoryName = categoryName
 
-local function ruleText(r)
+-- grey: with the category mark, on the Bank page.
+function ruleText(r, grey)
     if r.item then
         local n = C_Item.GetItemNameByID(r.item)
         if type(n) == "string" and n ~= "" then return n end
@@ -406,7 +577,7 @@ local function ruleText(r)
         end
         return "item " .. r.item
     end
-    return categoryName(r) .. GREY .. " (category)|r"
+    return categoryName(r) .. (grey and (GREY .. " (category)|r") or "")
 end
 
 local function menu(owner, gen)
@@ -446,6 +617,20 @@ local function addCategory(owner)
     end)
 end
 
+-- Where one rule's items go, for the group shown when the menu opened: a
+-- scroll under the menu gives the row another rule, so both are kept here.
+local function chooseTo(owner, rule)
+    local group = Bank.CurrentGroup()
+    if not (group and rule) then return end
+    menu(owner, function(_, root)
+        root:CreateTitle(ruleText(rule) .. " goes to")
+        root:CreateButton("The bank", function() Bank.SetTo(rule, group) end)
+        for _, c in ipairs(BankUI.Candidates(group)) do
+            root:CreateButton(c.name, function() Bank.SetTo(rule, group, c.name, c.guid) end)
+        end
+    end)
+end
+
 -- The cursor's item becomes a rule (keep 0); the item goes back to its bag.
 local function dropItem()
     local id = cursorItem()
@@ -465,7 +650,8 @@ local function newRow(parent, i)
     row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
     row.name = Glass.Font(row, 12, "LEFT")
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-    row.name:SetPoint("RIGHT", row, "RIGHT", -130, 0)
+    row.name:SetPoint("RIGHT", row, "RIGHT", -270, 0)
+    row.name:SetWordWrap(false)
     row.remove = CreateFrame("Button", nil, row)
     row.remove:SetSize(16, 16)
     row.remove:SetPoint("RIGHT", row, "RIGHT", -6, 0)
@@ -499,6 +685,8 @@ local function newRow(parent, i)
     local label = Glass.Font(row, 11, "RIGHT")
     label:SetPoint("RIGHT", row.keep, "LEFT", -10, 0)
     label:SetText(GREY .. "keep|r")
+    row.to = API.Button(row, "", 130, safely("bank to", function(self) chooseTo(self, row.rule) end))
+    row.to:SetPoint("RIGHT", row, "RIGHT", -130, 0)
     return row
 end
 
@@ -506,12 +694,12 @@ function BankUI.RefreshPage()
     if not (page and page:IsShown()) then return end
     local group = Bank.CurrentGroup()
     pui.title:SetText(group and ("Bank for " .. Bank.GroupLabel(group)) or "Bank")
-    local b = Bank.Get(group)
-    local r = Bank.Resolve(b)
+    local who = Bank.People()
+    local r = Bank.Resolve(Bank.Get(group), who)
     pui.choose:SetText(r and r.name or "Choose a character")
     pui.choose:SetEnabled(group ~= nil and not API.InCombat())
-    local _, why = Bank.For()
-    if r and not r.char then
+    local _, why = Bank.For(who)
+    if r and not r.char and not r.taken then
         why = r.name .. " isn't one of the characters Glass Mail or AltStable knows; mail still goes to that name."
     end
     pui.why:SetText(why and r and (GREY .. why .. "|r") or (group and "" or Bank.WHY_GROUP))
@@ -545,8 +733,11 @@ function BankUI.RefreshPage()
         row.rule = rule
         row:SetShown(rule ~= nil)
         if rule then
-            row.icon:SetTexture(rule.item and C_Item.GetItemIconByID(rule.item) or "Interface\\Icons\\INV_Misc_Bag_10")
-            row.name:SetText(ruleText(rule))
+            row.icon:SetTexture(rule.item and C_Item.GetItemIconByID(rule.item) or GENERIC)
+            row.name:SetText(ruleText(rule, true))
+            local to = Bank.Resolve(rule.to and rule.to[group], who)
+            row.to:SetText(to and to.name or "The bank")
+            row.to:SetEnabled(group ~= nil and not API.InCombat())
             if not (row.editing == rule and row.keep:HasFocus()) then row.keep:SetText(tostring(rule.keep)) end
         end
     end
@@ -582,7 +773,7 @@ function BankUI.BuildPage(parent)
 
     local rulesTitle = Glass.Font(page, 13, "LEFT")
     rulesTitle:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -96)
-    rulesTitle:SetText("What goes to the bank (what is above each keep)")
+    rulesTitle:SetText("What goes where (what is above each keep)")
     pui.slot = CreateFrame("Button", nil, page)
     pui.slot:SetSize(30, 30)
     pui.slot:SetPoint("TOPLEFT", rulesTitle, "BOTTOMLEFT", 0, -8)
@@ -611,8 +802,8 @@ function BankUI.BuildPage(parent)
     foot:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 10, 8)
     foot:SetPoint("RIGHT", page, "RIGHT", -10, 0)
     foot:SetWordWrap(true)
-    foot:SetText(GREY .. "On your other characters, the bank button on the Send tab's title bar fills a mail with "
-        .. "what is above each keep; you press Send. Soulbound items stay.|r")
+    foot:SetText(GREY .. "The bank button on the Send tab's title bar lists who can receive what is above each "
+        .. "keep: click one to fill a mail, then press Send. Soulbound items stay.|r")
     page:SetScript("OnShow", BankUI.RefreshPage)
     page:Hide()
     return page
@@ -625,6 +816,7 @@ end
 local function sendStarted()
     sendToken = sendToken + 1
     local token = sendToken
+    Bank.Sending()
     pendingSend = { token = token }
     forget()
     C_Timer.After(PENDING_SEND_S, function()
@@ -649,15 +841,17 @@ events:SetScript("OnEvent", safely("bank events", function(_, event, a1)
         sendStarted()
     elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_FAILED" or event == "SECURE_TRANSFER_CANCEL" then
         pendingSend = nil
-        if event == "MAIL_SEND_SUCCESS" then forget() end
+        if event == "MAIL_SEND_SUCCESS" then Bank.Sent(); forget() end
     elseif event == "MAIL_LOCK_SEND_ITEMS" then
         lockedSend = true
     elseif event == "MAIL_UNLOCK_SEND_ITEMS" then
         lockedSend = false
     elseif event == "ITEM_LOCK_CHANGED" or event == "BAG_UPDATE_DELAYED" then
+        if event == "BAG_UPDATE_DELAYED" then Bank.SettleSent() end
         advance()
     elseif event == "ITEM_DATA_LOAD_RESULT" then
-        if asked[a1] then BankUI.RefreshPage() end
+        if not asked[a1] then return end
+        BankUI.RefreshPage()
     end
     refresh()
 end))
@@ -679,25 +873,14 @@ function BankUI.Start()
     button:SetPoint("TOPRIGHT", mail, "TOPRIGHT", -72, -2)
     button:SetNormalTexture(ICON)
     button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    button:SetMotionScriptsWhileDisabled(true)
-    button:SetScript("OnClick", safely("bank fill", onClick))
-    button:SetScript("OnEnter", BankUI.Tip)
-    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    button:SetScript("OnShow", safely("bank show", refresh))
-    -- The draft's text and money boxes change without an event: a light
-    -- recheck while the Send tab shows (the button's OnUpdate runs only then),
-    -- which reads the state only when a box changed since the last read,
-    -- whatever made it (#82: a state read is about 57 KB, twice a second was
-    -- 7 MB a minute).
-    local since = 0
-    button:SetScript("OnUpdate", function(_, elapsed)
-        since = since + elapsed
-        if since < 0.5 then return end
-        since = 0
-        local s, b, c, d = draftBoxes()
-        if s ~= seenBoxes[1] or b ~= seenBoxes[2] or c ~= seenBoxes[3] or d ~= seenBoxes[4] then refresh() end
+    button:SetScript("OnClick", safely("bank drawer", BankUI.Toggle))
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Glass Mail: send to your characters")
+        GameTooltip:Show()
     end)
-    -- AltStable's list can change while the Send tab shows (a sync filling in
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- AltStable's list can change while the drawer shows (a sync filling in
     -- the bank's ruleset): no event of ours says so.
     -- So can our own saved characters (an expiry prunes the record that gave
     -- the bank its ruleset). The page follows only while it can be seen: it
@@ -708,11 +891,11 @@ function BankUI.Start()
     end))
     GM.Store.OnChange(refresh)
     BankUI.button = button
-    refresh()
 end
 
 GM._test = GM._test or {}
 GM._test.bankui = {
     prepared = function() return prepared end, pendingSend = function() return pendingSend end,
     page = function() return page, pui end, visit = function() return visit end,
+    drawer = function() return panel, ui end,
 }

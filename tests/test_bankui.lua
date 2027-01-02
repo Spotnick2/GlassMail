@@ -42,13 +42,19 @@ local function open()
     WoW.fire("MAIL_SHOW")
     MailFrameTab_OnClick(nil, 2)
     WoW.advance(0)
+    local d = T.drawer()
+    if not (d and d:IsShown()) then UI.button._scripts.OnClick(UI.button, "LeftButton") end
 end
 local function close()
     WoW.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17)
     MailFrame:Hide()
 end
 local button = UI.button
-local function click() UI.Refresh(); button._scripts.OnClick(button, "LeftButton"); end
+-- The drawer's first row: the bank's, the only character here.
+local function row1() return select(2, T.drawer()).rows[1] end
+local function on() return row1():IsShown() and row1():IsEnabled() end
+local function click() UI.Refresh(); row1()._scripts.OnClick(row1(), "LeftButton"); end
+local function recheck(dt) local d = T.drawer(); d._scripts.OnUpdate(d, dt) end
 local function mode() return (UI.State()) end
 
 -- The button: on the Send tab's title bar, left of the address book's.
@@ -77,7 +83,7 @@ eq(mode(), "fill", "an empty draft and something to send: Fill")
 eq(select(2, UI.State()), "Fill for " .. BANK .. ": 15 items in 3 stacks. Then check the draft and press Send.",
     "  its tooltip says how much")
 eq(UI.Count(1, "item") .. " in " .. UI.Count(1, "stack"), "1 item in 1 stack", "  one of each: no plural")
-check(button:IsEnabled(), "  the button is on")
+check(on(), "  the button is on")
 click()
 eq(SendMailNameEditBox:GetText(), BANK, "Fill: the bank in the To box")
 eq(attached(), "2770x3 2770x5 2770x7", "  the three stacks, smallest first")
@@ -90,7 +96,7 @@ local function offWith(setup, undo, label)
     clearDraft()
     setup()
     UI.Refresh()
-    check(mode() == "off" and not button:IsEnabled(), "off: " .. label)
+    check(mode() == "off" and not on(), "off: " .. label)
     undo()
     UI.Refresh()
     check(mode() == "fill", "  back on when it goes")
@@ -120,10 +126,10 @@ offWith(function() MoneyInputFrame_GetCopper = function() return WoW.Secret("m")
 -- The bank: none, this character, nothing to send.
 clearDraft()
 Bank.Clear("Horde:Normal")
-check(mode() == "off" and select(2, UI.State()) == Bank.WHY_NONE, "no bank: off, and why")
+check(mode() == "off" and select(2, UI.State()) == Bank.WHY_HOMELESS, "no bank: off, and why")
 Bank.Set("Horde:Normal", BANK, "Player-1-BNK")
 bags({ [1] = { id = ORE, count = 20 } })
-check(mode() == "off" and has(select(2, UI.State()), "Nothing for"), "nothing above keep: off")
+check(mode() == "off" and has(select(2, UI.State()), "Nothing to send"), "nothing above keep: off")
 
 -- Each step's checks stop the fill.
 local function stops(setup, undo, expect, label)
@@ -190,7 +196,7 @@ eq(#WoW.pendingSplits, 1, "  one split, into an empty slot")
 eq(WoW.pendingSplits[1].n, 4, "  of 4")
 check(WoW.cursor == nil, "  the cursor empty")
 eq(mode(), "preparing", "  Preparing...")
-check(not button:IsEnabled(), "  the button off meanwhile")
+check(not on(), "  the button off meanwhile")
 WoW.serveSplits("source")
 eq(mode(), "preparing", "the source answered first: still preparing")
 WoW.serveSplits("dest")
@@ -330,30 +336,29 @@ eq(next.keep, nextKeep, "  a late Enter or focus loss changes nothing")
 clearDraft()
 open()
 UI.Refresh()
-check(button:IsVisible() and button:IsEnabled(), "(the Send tab shows, the button is on)")
+check((T.drawer()):IsVisible() and on(), "(the Send tab shows, the button is on)")
 close()
-local reads, bankFor = 0, Bank.For
-Bank.For = function(...) reads = reads + 1; return bankFor(...) end
+local reads, plans = 0, Bank.Plans
+Bank.Plans = function(...) reads = reads + 1; return plans(...) end
 WoW.cursor = { b = 9, s = 9, id = SWORD, count = 1 }
 for _, e in ipairs({ { "ITEM_DATA_LOAD_RESULT", 4242, true }, { "CURSOR_CHANGED" }, { "BAG_UPDATE_DELAYED" },
     { "ITEM_LOCK_CHANGED", 0, 1 }, { "MAIL_SEND_INFO_UPDATE" }, { "PLAYER_REGEN_ENABLED" } }) do
     WoW.fire(e[1], e[2], e[3])
 end
 UI.Refresh()
-button._scripts.OnUpdate(button, 1)
+recheck(1)
 eq(reads, 0, "the mailbox closed: no event reads the bank's state")
-check(button:IsEnabled(), "  (so the button still shows what it last read)")
-MailFrame:Show()
-MailFrameTab_OnClick(nil, 2)
-check(reads > 0 and not button:IsEnabled(), "shown again: it reads at once (something on the cursor: off)")
+check(on(), "  (so the button still shows what it last read)")
+open()
+check(reads > 0 and not on(), "shown again: it reads at once (something on the cursor: off)")
 reads = 0
 WoW.cursor = nil
 WoW.fire("CURSOR_CHANGED")
-check(reads > 0 and button:IsEnabled(), "  and follows its events while it shows")
+check(reads > 0 and on(), "  and follows its events while it shows")
 -- Its twice-a-second recheck reads the state only when a box of the draft changed.
-button._scripts.OnUpdate(button, 1)   -- the boxes as they are now
+recheck(1)   -- the boxes as they are now
 reads = 0
-for _ = 1, 4 do button._scripts.OnUpdate(button, 0.5) end
+for _ = 1, 4 do recheck(0.5) end
 eq(reads, 0, "the recheck: an unchanged draft reads nothing")
 for _, c in ipairs({
     { "a subject", function() SendMailSubjectEditBox:SetText("hi") end, function() SendMailSubjectEditBox:SetText("") end },
@@ -362,25 +367,25 @@ for _, c in ipairs({
     { "C.O.D.", function() SendMailCODButton:SetChecked(true) end, function() SendMailCODButton:SetChecked(false) end },
 }) do
     c[2]()
-    button._scripts.OnUpdate(button, 0.2)
-    check(button:IsEnabled(), "  not before half a second: " .. c[1])
-    button._scripts.OnUpdate(button, 0.3)
-    check(not button:IsEnabled(), "  " .. c[1] .. " typed: read, the button is off")
+    recheck(0.2)
+    check(on(), "  not before half a second: " .. c[1])
+    recheck(0.3)
+    check(not on(), "  " .. c[1] .. " typed: read, the button is off")
     c[3]()
-    button._scripts.OnUpdate(button, 0.5)
-    check(button:IsEnabled(), "  and on again when it goes")
+    recheck(0.5)
+    check(on(), "  and on again when it goes")
 end
 -- PR #83's review: an event's read between two rechecks. A key typed, an
 -- event reads it (off), the key erased before the next recheck: the recheck
 -- compares with what that read saw, not with its own last look.
-button._scripts.OnUpdate(button, 0.5)   -- the recheck sees an empty draft
+recheck(0.5)   -- the recheck sees an empty draft
 SendMailSubjectEditBox:SetText("h")
-WoW.fire("ITEM_DATA_LOAD_RESULT", 4242, true)
-check(not button:IsEnabled(), "an event reads the typed subject: off")
+WoW.fire("CURSOR_CHANGED")
+check(not on(), "an event reads the typed subject: off")
 SendMailSubjectEditBox:SetText("")
-button._scripts.OnUpdate(button, 0.5)
-check(button:IsEnabled(), "  erased before the next recheck: it reads again, on")
-Bank.For = bankFor
+recheck(0.5)
+check(on(), "  erased before the next recheck: it reads again, on")
+Bank.Plans = plans
 close()
 
 -- /gmail banknotice

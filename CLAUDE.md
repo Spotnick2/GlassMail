@@ -194,12 +194,15 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   alone, the clean copy written back; never expired: the owner sets it): `banks[group]` (`group` is
   "faction:ruleset") `= { name, guid? }`, and `rules`, each `{ item, keep }` or
   `{ class, sub?, keep }` (one of `Bank.CATEGORIES`; an item rule beats its category; adding an
-  existing rule updates its keep). `Bank.For` resolves the group's bank through
+  existing rule updates its keep), with an optional `to[group] = { name, guid? }` (#98): its own
+  character instead of the bank, never falling back to it. `Bank.For` resolves the group's bank through
   `Registry.Characters()` (AltStable's own-account characters too), else its saved name, or says
-  why not (none, this character, not reachable). `Bank.Plan` reads bags 0-4 fresh: per item,
+  why not (none, this character, not reachable). `Bank.Plans` reads the characters once and bags 0-4 fresh, one plan per
+  character (`why` when it can't receive mail): per item,
   every unit counts toward keep (bound, locked, refused too), only movable stacks go, whole and
   smallest first while they fit, then one split of the rest into an empty general slot; 12
-  attachments a mail. `Bank.Available` is everything movable (the chat line).
+  attachments a mail. Stacks just sent are left out
+  while the bags still show them (`Bank.Sending` at the `SendMail`, `Bank.Sent` at its success).
 - **`Core\Memory.lua`**: X1's snapshots. A visit runs from `MAIL_SHOW` to the close; each inbox
   update in it scans a frame later, for that visit only; a scan replaces the character's snapshot
   only when it read every loaded mail whole (else the old one stays). That the first update carries
@@ -261,7 +264,9 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   (`Ops.TakeItems`: only those items, never money, COD and GM left); the footer's Stop, or the
   item's own button, stops it. Refreshed only while visible.
 - **`Bank.lua`**: N1's frames. A button on the Send tab's title bar (left of the address
-  book's): **Fill** puts the bank in the To box and attaches the plan inside the click, checking
+  book's) opens the drawer (#98), a glass panel where the address book opens (one closes the
+  other): a row per character of `Bank.Plans`, read only while it can be seen. A click on a row (the
+  one pressed) is a **Fill**: it puts that character in the To box and attaches the plan inside the click, checking
   each step (the source as planned, the cursor empty: a pickup with something held swaps; the
   item picked up; the item landed; a refused drop goes back with `ClearCursor` and its item is
   skipped for the session; a foreign cursor item is left alone; `MAIL_LOCK_SEND_ITEMS` stops it),
@@ -271,10 +276,11 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   N exactly, **Prepare** first splits into empty slots and remembers the batch; the bags show a
   split only when the server answers (session 7b), so it reads "Preparing..." until every source
   and new stack shows its count unlocked (anything else, a send, combat, the close or 5 s forgets
-  it), and Fill then takes exactly that batch if it and the kept units still hold. A chat line at
+  it), and Fill then takes exactly that batch, on that character's row only, if it, its rules'
+  character and the kept units still hold. A chat line at
   the mailbox says what is ready (`bankNotice`, `/gmail banknotice`). The Bank page in the window
   (`/gmail bank`): the group's bank from a menu, the other groups' banks, and the rules (drop an
-  item, add a category, a keep box, a ×).
+  item, add a category, whom it goes to, a keep box, a ×).
 - **`Options.lua`**: the Esc > Options > AddOns page, built with the porting guide's recipe.
   Choices are radio groups (`radios`), not dropdowns; on/off settings are checkboxes (`checkbox`).
 - **`GlassMail.lua`**: bootstrap, saved settings (only what the player set is saved), the

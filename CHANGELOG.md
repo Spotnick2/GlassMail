@@ -16,6 +16,13 @@
   letters may differ.
 - **The oldest mail is taken first**, so what expires soonest is safe first. It used to be the
   newest. Right-click Open All to choose: the order also holds for Open (n) and the item grid.
+- **Each kind of item to its own character.** On the Bank page (`/gmail bank`), every rule can name
+  one of your characters: herbs to the alchemist, cloth to the tailor, the rest to the bank. The
+  bank button on the Send tab now opens a list of who can receive what; click a name to fill the
+  mail, then press Send. When that character is the one you're playing, or can't receive mail from
+  it, the items stay in your bags.
+- **A quick second Fill no longer touches what you keep.** Just after a send, the bags still show
+  the stacks that left, and Glass Mail could count them as the ones to keep.
 
 ## v1.2.0
 

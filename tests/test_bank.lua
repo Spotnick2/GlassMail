@@ -139,6 +139,9 @@ Bank.AddItem(BREAD, 0)
 eq(changes, 1, "a change calls the watchers")
 Bank.Remove(Bank.Rule(BREAD))
 
+-- The one destination's plan (the bank's); an empty one when there is none.
+local function plan() return Bank.Plans()[1] or { attach = {}, splits = {}, units = 0, left = 0 } end
+
 -- The plan. Ore keep 20: stacks 20, 7, 5, 3 and a bound 4 (counted, never moved).
 local function bags(list0, list1, list2)
     WoW.bags[0].items, WoW.bags[1].items, WoW.bags[2].items = list0 or {}, list1 or {}, list2 or {}
@@ -146,7 +149,7 @@ end
 bags({ [1] = { id = ORE, count = 20 }, [2] = { id = ORE, count = 7 }, [3] = { id = ORE, count = 5 },
     [4] = { id = ORE, count = 3 }, [5] = { id = ORE, count = 4, bound = true } })
 -- total 39, keep 20: excess 19. Smallest first while each fits: 3, 5, 7 (15), then a split of 4 off the 20.
-local p = Bank.Plan()
+local p = plan()
 eq(#p.attach, 3, "Plan: three whole stacks")
 check(p.attach[1].count == 3 and p.attach[2].count == 5 and p.attach[3].count == 7, "  smallest first")
 eq(#p.splits, 1, "  and one split")
@@ -158,22 +161,22 @@ eq(p.units, 19, "  19 units in all")
 
 -- Keep at or above the total: nothing.
 Bank.SetKeep(Bank.Rule(ORE), 39)
-p = Bank.Plan()
+p = plan()
 check(#p.attach == 0 and #p.splits == 0, "keep equal to the total: nothing")
 Bank.SetKeep(Bank.Rule(ORE), 500)
-check(#Bank.Plan().attach == 0, "keep above the total: nothing")
+check(#plan().attach == 0, "keep above the total: nothing")
 Bank.SetKeep(Bank.Rule(ORE), 0)
-p = Bank.Plan()
+p = plan()
 eq(#p.attach, 4, "keep 0: every movable stack")
 eq(#p.splits, 0, "  no split")
 
 -- A locked stack and a refused item: counted, not moved.
 bags({ [1] = { id = ORE, count = 5, locked = true }, [2] = { id = ORE, count = 6 } })
 Bank.SetKeep(Bank.Rule(ORE), 5)
-p = Bank.Plan()
+p = plan()
 check(#p.attach == 1 and p.attach[1].count == 6, "a locked stack counts toward keep, isn't moved")
 Bank.Refuse(ORE)
-p = Bank.Plan()
+p = plan()
 check(#p.attach == 0, "a refused item: not moved this session")
 GM._test.bank.refused[ORE] = nil
 
@@ -182,11 +185,11 @@ bags({ [1] = { id = ORE, count = 6 }, [2] = { id = ORE, count = 5 } }, {}, {})
 for s = 3, 16 do WoW.bags[0].items[s] = { id = SWORD, count = 1 } end
 for s = 1, 4 do WoW.bags[1].items[s] = { id = SWORD, count = 1 } end
 Bank.SetKeep(Bank.Rule(ORE), 2)
-p = Bank.Plan()
+p = plan()
 -- excess 9: the 5 fits, then a split of 4 off the 6, but no empty general slot.
 check(#p.attach == 1 and p.attach[1].count == 5 and #p.splits == 0, "no empty general slot: no split, keep at least N")
 WoW.bags[1].items[4] = nil
-p = Bank.Plan()
+p = plan()
 check(#p.splits == 1 and p.splits[1].dest.bag == 1 and p.splits[1].dest.slot == 4, "  an empty slot: the split")
 
 -- The 12-attachment cap, and what's left.
@@ -194,17 +197,16 @@ local many = {}
 for s = 1, 15 do many[s] = { id = CLOTH, count = 2 } end
 bags(many)
 Bank.AddItem(CLOTH, 0)
-p = Bank.Plan()
+p = plan()
 eq(#p.attach, 12, "a mail holds 12 attachments")
 eq(p.left, 6, "  6 units left for the next")
-local units, mails = Bank.Available()
-eq(units, 30, "Available: everything movable")
-eq(mails, 2, "  in two mails")
+eq(p.units + p.left, 30, "  everything movable, in all")
+eq(p.kinds[1].units, 30, "  which is what its kind says")
 
 -- A category rule, a bound item under it, an item without a rule.
 bags({ [1] = { id = HERB, count = 4 }, [2] = { id = RECIPE, count = 1 }, [3] = { id = BREAD, count = 5 },
     [4] = { id = HERB, count = 1, bound = true } })
-p = Bank.Plan()
+p = plan()
 local got = {}
 for _, s in ipairs(p.attach) do got[s.itemID] = s.count end
 eq(got[HERB], 4, "a category rule: the herbs")
@@ -219,7 +221,7 @@ eq(Bank.Totals({ ORE })[ORE], 11, "Totals: bound and locked units count")
 -- An unreadable count: the item is left out of the plan.
 bags({ [1] = { id = ORE, count = WoW.Secret("n") }, [2] = { id = ORE, count = 6 } })
 Bank.SetKeep(Bank.Rule(ORE), 0)
-eq(#Bank.Plan().attach, 0, "a secret count: the item is left out")
+eq(#plan().attach, 0, "a secret count: the item is left out")
 
 -- The clean copy is what is saved.
 eq(GlassMailDB.bank.banks["Horde:Normal"].name, "Cowruzo Banks", "the banks are saved in GlassMailDB.bank")

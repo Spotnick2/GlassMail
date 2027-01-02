@@ -1,0 +1,352 @@
+-- #98: a character per rule (docs/PLAN.md, "N1b"): where each rule's items go
+-- (Core/Bank.lua), the drawer on the Send tab and the Bank page's "goes to"
+-- (Bank.lua), and the stacks a send just took, which the bags still show.
+dofile("tests/wow_stubs.lua")
+dofile("tests/harness.lua")
+
+local ORE, HERB, CLOTH, SILK = 2770, 765, 2589, 4306
+WoW.itemInfo = { [ORE] = { class = 7, sub = 7 }, [HERB] = { class = 7, sub = 9 }, [CLOTH] = { class = 7, sub = 5 },
+    [SILK] = { class = 7, sub = 5 } }
+WoW.itemNames = { [ORE] = "Copper Ore", [HERB] = "Silverleaf", [CLOTH] = "Linen Cloth", [SILK] = "Silk Cloth" }
+WoW.bags = { [0] = { size = 16, family = 0, items = {} } }
+local G = "Horde:Normal"
+
+-- Saved: each character judged alone; older rules have none.
+local GM = loadAddon({ db = { bank = { banks = {}, rules = {
+    { item = ORE, keep = 0, to = { [G] = { name = "Brom Smith", guid = "P-BROM" }, nogroup = { name = "X" },
+        ["Horde:PvP"] = { name = "" }, ["Alliance:Normal"] = { name = "Ally One" } } },
+    { class = 7, sub = 9, keep = 0, to = { nogroup = { name = "X" } } },
+    { class = 7, sub = 5, keep = 0, to = "junk" },
+    { class = 9, keep = 0, to = { [G] = { name = "Scribe" } } },
+} } } })
+local Bank, UI, Store, Registry = GM.Bank, GM.BankUI, GM.Store, GM.Registry
+local T = GM._test.bankui
+local ME = "Karuzo Morphisto"
+local rules = GlassMailDB.bank.rules
+eq(rules[1].to[G].name, "Brom Smith", "load: a rule's character stays")
+eq(rules[1].to["Alliance:Normal"].name, "Ally One", "  another group's too, without a GUID")
+check(rules[1].to.nogroup == nil and rules[1].to["Horde:PvP"] == nil, "  a bad group or name is dropped alone")
+check(rules[2].to == nil and rules[3].to == nil, "  none sound: none, and the rule stays")
+eq(#rules, 4, "  every rule kept")
+eq(rules[4].to[G].name, "Scribe", "  a category's character too")
+Bank.Remove(rules[4])
+local oreRule, herbRule, clothRule = rules[1], rules[2], rules[3]
+
+local function char(guid, name, faction, class)
+    Store.SetChar(guid, { name = name, realm = "Doomhowl", faction = faction or "Horde", class = class, lastPlayDay = 1 })
+end
+char("P-BROM", "Brom Smith", nil, "WARRIOR")
+char("P-VAULT", "Vault Keeper")
+char("P-TILLY", "Tilly Needle")
+char("P-ALLY", "Ally One", "Alliance")
+
+local function bags(items) WoW.bags[0].items = items end
+local function stock()
+    bags({ [1] = { id = ORE, count = 5 }, [2] = { id = HERB, count = 4 }, [3] = { id = CLOTH, count = 3 },
+        [4] = { id = SILK, count = 2 } })
+end
+-- "Name:units" for each plan, by name; "!" for one that can't receive.
+local function summary()
+    local out = {}
+    for i, p in ipairs((Bank.Plans())) do out[i] = p.dest.name .. ":" .. (p.why and "!" or p.units) end
+    return table.concat(out, " ")
+end
+
+-- Where the items go.
+stock()
+eq(summary(), "Brom Smith:5", "a rule with a character; the others have no bank yet")
+eq(select(2, Bank.Plans()), Bank.WHY_HOMELESS, "  said")
+Bank.Set(G, "Vault Keeper", "P-VAULT")
+eq(summary(), "Brom Smith:5 Vault Keeper:9", "a bank: it gets what has no character")
+eq(select(2, Bank.Plans()), nil, "  nothing homeless")
+check(Bank.SetTo(clothRule, G, "Tilly Needle", "P-TILLY"), "SetTo")
+eq(summary(), "Brom Smith:5 Tilly Needle:5 Vault Keeper:4", "  the category's items go there, one mail for both kinds")
+local kinds = Bank.Plans()[2].kinds
+check(#kinds == 1 and kinds[1].units == 5 and kinds[1].rule == clothRule, "  counted by rule")
+Bank.SetTo(clothRule, "Horde:PvP", "Other Tailor")
+eq(summary(), "Brom Smith:5 Tilly Needle:5 Vault Keeper:4", "another group's character changes nothing here")
+Bank.AddItem(SILK, 0)
+eq(summary(), "Brom Smith:5 Tilly Needle:3 Vault Keeper:6", "an item's own rule beats its category's character")
+Bank.Remove(Bank.Rule(SILK))
+Bank.AddCategory(7, 5, 1)
+eq(clothRule.to[G].name, "Tilly Needle", "adding the rule again keeps its character")
+Bank.SetKeep(clothRule, 0)
+Bank.SetTo(herbRule, G, "Brom Smith")
+eq(summary(), "Brom Smith:9 Tilly Needle:5", "two rules, one character (by GUID, by name): one mail")
+Bank.SetTo(herbRule, G, "Vault Keeper")
+Bank.SetTo(clothRule, G)
+eq(summary(), "Brom Smith:5 Vault Keeper:9", "  a rule's character who is also the bank: one mail")
+Bank.SetTo(herbRule, G)
+eq(herbRule.to, nil, "SetTo without a name: the bank again, nothing left saved")
+check(not Bank.SetTo(herbRule, G, " "), "an empty name is refused")
+check(not Bank.SetTo({ class = 7, sub = 9 }, G, "Brom Smith"), "a rule that isn't in the list is refused")
+
+-- Never the bank instead.
+Bank.SetTo(herbRule, G, ME, WoW.playerGUID)
+eq(summary(), "Brom Smith:5 Vault Keeper:5", "the rule's character is this one: the herbs stay")
+Bank.SetTo(herbRule, G, ME)
+eq(summary(), "Brom Smith:5 Vault Keeper:5", "  by name too")
+Bank.SetTo(herbRule, G, "Ally One", "P-ALLY")
+eq(summary(), "Ally One:! Brom Smith:5 Vault Keeper:5", "it can't receive mail from here: the herbs stay")
+check(Bank.Plans()[1].why:find("can't receive mail", 1, true) ~= nil, "  why")
+eq(Bank.Destinations({ HERB })[HERB], nil, "  no destination")
+Bank.SetTo(herbRule, G, "Old Name", "P-BROM")
+eq(summary(), "Brom Smith:9 Vault Keeper:5", "renamed since: found by GUID, under the current name")
+Bank.SetTo(herbRule, G, "Long Gone", "P-GONE")
+eq(summary(), "Brom Smith:5 Long Gone:4 Vault Keeper:5", "a character no list knows: the saved name")
+Bank.SetTo(clothRule, G, "Long Gone")
+eq(summary(), "Brom Smith:5 Long Gone:9", "  saved with and without a GUID: one mail")
+Bank.SetTo(clothRule, G)
+Bank.SetTo(herbRule, G, "Tilly Needle", "P-GONE")
+eq(summary(), "Brom Smith:5 Tilly Needle:! Vault Keeper:5", "its name is another character's now: the herbs stay")
+Bank.Set(G, "Tilly Needle", "P-GONE")
+eq(Bank.For(), nil, "  the same for the bank")
+check(select(2, Bank.For()):find("another character's name", 1, true) ~= nil, "  why")
+Bank.Set(G, "Vault Keeper", "P-VAULT")
+Bank.SetTo(herbRule, G)
+
+-- One read of the characters and of the bags for every plan (#82).
+do
+    local chars, scans, mine, c0, s0, m0 = 0, 0, 0, Registry.Characters, Bank.Scan, Registry.Current
+    Registry.Current = function(...) mine = mine + 1; return m0(...) end
+    Registry.Characters = function(...) chars = chars + 1; return c0(...) end
+    Bank.Scan = function(...) scans = scans + 1; return s0(...) end
+    Bank.Plans()
+    eq(chars .. "/" .. scans .. "/" .. mine, "1/1/1", "one read of the characters, of the bags, of this character")
+    Registry.Characters, Bank.Scan, Registry.Current = c0, s0, m0
+end
+
+-- The drawer.
+local function open()
+    WoW.fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 17)
+    WoW.fire("MAIL_SHOW")
+    MailFrame:Show()
+    MailFrameTab_OnClick(nil, 2)
+    WoW.advance(0)
+end
+local function said(part)
+    for _, l in ipairs(newChat()) do if type(l) == "string" and l:find(part, 1, true) then return true end end
+    return false
+end
+Bank.SetTo(herbRule, G, "Ally One", "P-ALLY")
+newChat()
+open()
+check(said("10 items ready for 2 characters"), "at the mailbox: how many characters, without the one that can't receive")
+Bank.SetTo(herbRule, G)
+UI.button._scripts.OnClick(UI.button, "LeftButton")
+local panel, ui = T.drawer()
+check(panel:IsShown() and panel:GetParent() == SendMailFrame, "the button opens the drawer, on the Send tab")
+local function row(name)
+    for _, b in ipairs(ui.rows) do if b:IsShown() and b.name:GetText() == name then return b end end
+end
+local function names()
+    local out = {}
+    for _, b in ipairs(ui.rows) do if b:IsShown() then out[#out + 1] = b.name:GetText() .. (b:IsEnabled() and "" or "-") end end
+    return table.concat(out, ",")
+end
+local function press(b) b._scripts.OnMouseDown(b, "LeftButton") end
+local function release(b) b._scripts.OnClick(b, "LeftButton") end
+local function click(name) local b = row(name); press(b); release(b) end
+local function attached()
+    local out = {}
+    for a = 1, 12 do
+        local it = WoW.draft.items and WoW.draft.items[a]
+        if it then out[#out + 1] = it.id .. "x" .. it.count end
+    end
+    return table.concat(out, " ")
+end
+local function clearDraft()
+    WoW.draft.items = {}
+    for _, it in pairs(WoW.bags[0].items) do it.locked = nil end
+    SendMailNameEditBox:SetText("")
+    SendMailSubjectEditBox:SetText("")
+    UI.Refresh()
+end
+eq(names(), "Brom Smith,Vault Keeper", "a row per character")
+eq(row("Brom Smith").label:GetText(), "5 Copper Ore", "  an item rule by its name")
+eq(row("Vault Keeper").label:GetText(), "4 Sub 9, 5 Sub 5", "  categories by theirs, without the page's mark")
+row("Vault Keeper")._scripts.OnEnter(row("Vault Keeper"))
+check(table.concat(GameTooltip._lines, "|"):find("Fill for Vault Keeper: 9 items in 3 stacks", 1, true) ~= nil,
+    "  the tooltip: what a click does")
+Bank.SetTo(herbRule, G, "Ally One", "P-ALLY")
+eq(names(), "Ally One-,Brom Smith,Vault Keeper", "one that can't receive is listed, off")
+release(row("Ally One"))
+eq(attached(), "", "  a click on it does nothing")
+Bank.SetTo(herbRule, G)
+
+click("Brom Smith")
+eq(SendMailNameEditBox:GetText(), "Brom Smith", "a click fills the mail for that character")
+eq(attached(), "2770x5", "  with their items only")
+eq(names(), "Vault Keeper-", "  the others are off while the draft isn't empty")
+check(ui.note:GetText():find("has an attachment", 1, true) ~= nil, "  why, below")
+clearDraft()
+
+-- Press and release on two rows.
+local b = row("Brom Smith")
+press(b); release(b); clearDraft()
+Bank.SetTo(herbRule, G, "Aaron First")
+release(b)
+eq(SendMailNameEditBox:GetText(), "Aaron First", "a press counts for one click")
+clearDraft()
+Bank.SetTo(herbRule, G)
+press(b)
+Bank.SetTo(herbRule, G, "Aaron First")
+eq(b.name:GetText(), "Aaron First", "(the rows moved under the button)")
+release(b)
+eq(SendMailNameEditBox:GetText(), "Brom Smith", "the mail is for the character pressed")
+clearDraft()
+Bank.SetTo(herbRule, G)
+b = row("Brom Smith")
+press(b)
+Bank.SetTo(oreRule, G)
+release(b)
+eq(attached(), "", "the character pressed has nothing any more: nothing happens")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+
+-- Prepare is for one character.
+bags({ [1] = { id = ORE, count = 5 }, [2] = { id = HERB, count = 4 } })
+Bank.SetKeep(oreRule, 2)
+UI.Refresh()
+check(row("Brom Smith").label:GetText():find("^Split first") ~= nil, "a keep that needs a split: said on the row")
+click("Brom Smith")
+eq(names(), "Brom Smith-,Vault Keeper-", "preparing: every row is off")
+eq(row("Brom Smith").label:GetText(), "Preparing...", "  said on its own row")
+check(row("Vault Keeper").label:GetText() ~= "Preparing...", "  only there")
+WoW.serveSplits()
+eq(names(), "Brom Smith,Vault Keeper", "ready")
+click("Vault Keeper")
+eq(attached(), "765x4", "another row meanwhile: that character's own mail")
+eq(T.prepared(), nil, "  the prepared batch is forgotten")
+clearDraft()
+local function prepareOre()
+    bags({ [1] = { id = ORE, count = 5 }, [2] = { id = HERB, count = 4 } })
+    UI.Refresh()
+    click("Brom Smith"); WoW.serveSplits()
+end
+prepareOre()
+Bank.SetTo(oreRule, G, "Vault Keeper", "P-VAULT")
+Bank.SetTo(herbRule, G, "Brom Smith", "P-BROM")
+newChat()
+click("Brom Smith")
+eq(attached(), "", "the rule's character changed since Prepare: nothing attached")
+check(said("changed since Prepare"), "  said why")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+Bank.SetTo(herbRule, G)
+prepareOre()
+click("Brom Smith")
+eq(attached(), "2770x3", "  unchanged: exactly the prepared stack")
+clearDraft()
+
+-- A send: its stacks don't count while the bags still show them.
+local function send()
+    SendMail(SendMailNameEditBox:GetText(), "", "")
+    clearDraft()                       -- Blizzard's reset, and the locks gone (session 7)
+    WoW.fire("MAIL_SEND_SUCCESS")
+end
+Bank.SetKeep(oreRule, 5)
+local function twoStacks()
+    bags({ [1] = { id = ORE, count = 5 }, [2] = { id = ORE, count = 5 } })
+    WoW.fire("BAG_UPDATE_DELAYED")
+    UI.Refresh()
+    click("Brom Smith")
+    eq(attached(), "2770x5", "  (two stacks of 5, keep 5: one goes)")
+    send()
+end
+twoStacks()
+eq(names(), "", "sent, the bags not updated yet: the 5 to keep aren't offered")
+eq(Bank.Totals({ ORE })[ORE], 5, "  nor the 5 sent counted")
+WoW.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17)
+MailFrame:Hide()
+open()
+eq(summary(), "", "  nor after a close and a reopen")
+WoW.advance(120)
+eq(summary(), "", "  nor two minutes later")
+WoW.bags[0].items[1] = nil
+WoW.fire("BAG_UPDATE_DELAYED")
+eq(next(GM._test.bank.departing), nil, "the bags updated: forgotten")
+bags({ [1] = { id = ORE, count = 5 }, [2] = { id = ORE, count = 5 } })
+eq(summary(), "Brom Smith:5", "  a new stack in that slot counts")
+if not panel:IsShown() then UI.button._scripts.OnClick(UI.button, "LeftButton") end
+-- A send that fails takes nothing out.
+UI.Refresh(); click("Brom Smith")
+SendMail("Brom Smith", "", ""); clearDraft(); WoW.fire("MAIL_FAILED")
+eq(summary(), "Brom Smith:5", "a failed send: everything still counts")
+Bank.SetKeep(oreRule, 0)
+
+-- The two panels share a place.
+GM.Address.Toggle()
+check(not panel:IsShown(), "the address book opens: the drawer closes")
+UI.Toggle()
+check(panel:IsShown() and not GM._test.address.panel():IsShown(), "  and the other way round")
+UI.button._scripts.OnClick(UI.button, "LeftButton")
+check(not panel:IsShown(), "a second click on the button closes it")
+UI.Toggle()
+SendMailFrame:Hide()
+check(not panel:IsShown(), "leaving the Send tab closes it")
+MailFrameTab_OnClick(nil, 2)
+check(not panel:IsShown(), "  and it stays closed")
+
+-- More characters than rows.
+UI.Toggle()
+local many = {}
+for i = 1, 10 do
+    WoW.itemInfo[9000 + i] = { class = 15, sub = 0 }
+    Bank.AddItem(9000 + i, 0)
+    Bank.SetTo(Bank.Rule(9000 + i), G, ("Alt%02d Name"):format(i))
+    many[i] = { id = 9000 + i, count = 1 }
+end
+bags(many)
+UI.Refresh()
+eq(#ui.rows, 8, "eight rows")
+eq(ui.rows[1].name:GetText(), "Alt01 Name", "  the first ten characters' first")
+for _ = 1, 5 do ui.list._scripts.OnMouseWheel(ui.list, -1) end
+eq(ui.rows[1].name:GetText() .. "/" .. ui.rows[8].name:GetText(), "Alt03 Name/Alt10 Name", "  the wheel stops at the last")
+for _ = 1, 5 do ui.list._scripts.OnMouseWheel(ui.list, 1) end
+check(ui.rows[1]:IsShown() and ui.rows[1].name:GetText() == "Alt01 Name", "  and back, no further than the first")
+bags({})
+UI.Refresh()
+eq(names(), "", "empty bags: no row")
+eq(ui.empty:GetText(), "Nothing to send in your bags", "  said")
+for i = 1, 10 do Bank.Remove(Bank.Rule(9000 + i)) end
+
+-- The Bank page.
+SlashCmdList.GLASSMAIL("bank")
+local _, pui = T.page()
+local function pageRow(rule) for _, r in ipairs(pui.rows) do if r:IsShown() and r.rule == rule then return r end end end
+eq(pageRow(oreRule).to:GetText(), "Brom Smith", "a rule's row names its character")
+eq(pageRow(herbRule).to:GetText(), "The bank", "  or the bank")
+check(pageRow(herbRule).name:GetText():find("(category)", 1, true) ~= nil, "  a category is marked there")
+local function choose(text) for _, it in ipairs(WoW.menu.items) do if it.text == text then return it.callback() end end error("no " .. text) end
+local function has(text) for _, it in ipairs(WoW.menu.items) do if it.text == text then return true end end return false end
+local toButton = pageRow(herbRule).to
+toButton._scripts.OnClick(toButton)
+check(has(ME) and has("Brom Smith") and has("The bank"), "its menu: your characters, this one too, and the bank")
+check(not has("Ally One"), "  none of the other faction")
+choose("Tilly Needle")
+eq(herbRule.to[G].guid, "P-TILLY", "  a pick is saved with its GUID")
+eq(pageRow(herbRule).to:GetText(), "Tilly Needle", "  and shown")
+toButton = pageRow(herbRule).to
+toButton._scripts.OnClick(toButton)
+choose("The bank")
+eq(herbRule.to, nil, "  The bank clears it")
+-- The menu is for the rule it was opened on.
+for id = 3001, 3009 do Bank.AddItem(id, 0) end
+UI.RefreshPage()
+local r1 = pui.rows[1]
+local opened = r1.rule
+r1.to._scripts.OnClick(r1.to)
+local list = r1:GetParent()
+list._scripts.OnMouseWheel(list, -1)
+local now = r1.rule
+check(now ~= opened, "(the row shows another rule)")
+choose("Tilly Needle")
+eq(opened.to[G].name, "Tilly Needle", "a pick after a scroll is for the rule the menu opened on")
+check(not (now.to and now.to[G]), "  not the one in its row now")
+r1.to._scripts.OnClick(r1.to)
+local removed = r1.rule
+Bank.Remove(removed)
+choose("Brom Smith")
+check(not (removed.to and removed.to[G]), "a rule removed under its menu is left alone")
+
+eq(next(GM.failures), nil, "no failures recorded")
+done("test_drawer")
