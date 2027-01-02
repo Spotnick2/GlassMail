@@ -36,7 +36,9 @@ end
 
 local button, panel, ui   -- the title bar's button, and the drawer
 local visit = 0           -- bumped at each mailbox open
-local pendingSend         -- { token, n } while n sends wait for their answers
+local pendingSend         -- { token, n, at } while n sends wait for their answers
+local late, lateAt = 0, 0 -- sends whose wait ended without an answer, which may still come
+local REFUSED = 457       -- "Please enter a full character name.": the only answer (session 6)
 local sendToken = 0
 local prepared            -- { token, state = "preparing" | "ready", splits, batch, dest }
 local prepToken = 0
@@ -222,14 +224,18 @@ end
 --------------------------------------------------------------------------------
 
 -- A prepared batch whose items go to someone else now is dropped, not kept for
--- the day they come back.
+-- the day they come back. One still splitting goes once the bags show it: its
+-- empty slots aren't free until then (session 7b).
 local function dropMoved()
     if not prepared then return end
     local ids = {}
     for i, b in ipairs(prepared.batch) do ids[i] = b.itemID end
     local goes = Bank.Destinations(ids)
     for _, id in ipairs(ids) do
-        if goes[id] ~= prepared.dest.key then prepared = nil; return end
+        if goes[id] ~= prepared.dest.key then
+            if prepared.state == "preparing" then prepared.moved = true else prepared = nil end
+            return
+        end
     end
 end
 
@@ -252,8 +258,8 @@ end
 -- saw them, for the OnUpdate's recheck to compare with.
 local seenBoxes = {}
 local function refresh()
+    dropMoved()   -- hidden or not: its rule may change on the Bank page
     if not (panel and panel:IsVisible()) then return end
-    dropMoved()
     seenBoxes[1], seenBoxes[2], seenBoxes[3], seenBoxes[4] = draftBoxes()
     local off, homeless
     rows, off, homeless = BankUI.Rows()
@@ -436,12 +442,14 @@ local function advance()
         end
         if not (s.count == src.after and s.locked == false and d and d.locked == false) then all = false end
     end
+    if all and prepared.moved then return forget() end
     if all then prepared.state = "ready" end
 end
 BankUI._advance = advance
 
 -- A click on a character's row, planned anew from the bags as they are now.
 local function act(key)
+    dropMoved()   -- AltStable's list changes a frame before it says so
     local mode, _, row = BankUI.State(key)
     if mode == "fill" then
         if not row.batch then prepared = nil end
@@ -825,13 +833,31 @@ end
 -- Events and start
 --------------------------------------------------------------------------------
 
+-- The wait ended (60 s, the mailbox closed): the answers may still come.
+local function lapse()
+    if pendingSend and pendingSend.n > 0 then late, lateAt = late + pendingSend.n, pendingSend.at end
+    pendingSend = nil
+end
+
+-- One answer. It may be a late send's, so that one takes it: the rows then
+-- wait for a newer send's own answer, or for its 60 s.
+local function answered()
+    if late > 0 and GetTime() - lateAt > Bank.ATTEMPT_S then late = 0 end
+    if late > 0 then
+        late = late - 1
+    elseif pendingSend then
+        pendingSend.n = pendingSend.n - 1
+    end
+    if pendingSend and pendingSend.n <= 0 then pendingSend = nil end
+end
+
 local function sendStarted()
     sendToken = sendToken + 1
     local token = sendToken
     pendingSend = { token = token, n = pendingSend and pendingSend.n or 0 }
     forget()
     C_Timer.After(PENDING_SEND_S, function()
-        if pendingSend and pendingSend.token == token then pendingSend = nil; refresh() end
+        if pendingSend and pendingSend.token == token then lapse(); refresh() end
     end)
 end
 
@@ -840,11 +866,13 @@ events:SetScript("OnEvent", safely("bank events", function(_, event, a1)
     API.NoteCombat(event)
     if event == "MAIL_SHOW" then
         visit = visit + 1
-        prepared, pendingSend, lockedSend = nil, nil, false
+        prepared, lockedSend = nil, false
+        lapse()
         C_Timer.After(0, safely("bank notice", notice))
     elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
         if a1 == (Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo or 17) then
-            prepared, pendingSend, lockedSend = nil, nil, false
+            prepared, lockedSend = nil, false
+            lapse()
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         forget()
@@ -852,15 +880,19 @@ events:SetScript("OnEvent", safely("bank events", function(_, event, a1)
         sendStarted()   -- the SendMail's own hook counts it, once
     elseif event == "MAIL_FAILED" and a1 ~= nil then
         -- a take's failure: a send's has no itemID (session 6)
-    elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_FAILED" or event == "SECURE_TRANSFER_CANCEL" then
+    elseif event == "UI_ERROR_MESSAGE" then
+        -- After the SendMail, in its frame.
+        if API.IsSecret(a1) or a1 ~= REFUSED or not pendingSend or pendingSend.at ~= GetTime() then return end
+        Bank.Refused()
+        pendingSend.n = pendingSend.n - 1
+        if pendingSend.n <= 0 then pendingSend = nil end
+    elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_FAILED" then
         if event == "MAIL_SEND_SUCCESS" then
             Bank.Sent()
             forget()
             C_Timer.After(Bank.MAYBE_S + 0.1, refresh)
         end
-        -- Several sends at once: the rows wait for every answer.
-        if pendingSend then pendingSend.n = pendingSend.n - 1 end
-        if pendingSend and pendingSend.n <= 0 then pendingSend = nil end
+        answered()   -- several sends at once: the rows wait for every one
     elseif event == "MAIL_LOCK_SEND_ITEMS" then
         lockedSend = true
     elseif event == "MAIL_UNLOCK_SEND_ITEMS" then
@@ -879,15 +911,15 @@ end))
 function BankUI.Start()
     local frame, mail = rawget(_G, "SendMailFrame"), rawget(_G, "MailFrame")
     API.RegisterEvents(events, { "MAIL_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "PLAYER_REGEN_DISABLED",
-        "PLAYER_REGEN_ENABLED", "SECURE_TRANSFER_CONFIRM_SEND_MAIL", "SECURE_TRANSFER_CANCEL", "MAIL_SEND_SUCCESS",
-        "MAIL_FAILED", "MAIL_LOCK_SEND_ITEMS", "MAIL_UNLOCK_SEND_ITEMS", "ITEM_LOCK_CHANGED", "BAG_UPDATE_DELAYED",
+        "PLAYER_REGEN_ENABLED", "SECURE_TRANSFER_CONFIRM_SEND_MAIL", "MAIL_SEND_SUCCESS",
+        "MAIL_FAILED", "UI_ERROR_MESSAGE", "MAIL_LOCK_SEND_ITEMS", "MAIL_UNLOCK_SEND_ITEMS", "ITEM_LOCK_CHANGED", "BAG_UPDATE_DELAYED",
         "MAIL_SEND_INFO_UPDATE", "CURSOR_CHANGED", "ITEM_DATA_LOAD_RESULT" })
     Bank.OnChange(function() refresh(); BankUI.RefreshPage() end)
     Ops.Watch(refresh)
     if rawget(_G, "SendMail") then
         hooksecurefunc("SendMail", safely("bank send", function()
             sendStarted()
-            pendingSend.n = pendingSend.n + 1
+            pendingSend.n, pendingSend.at = pendingSend.n + 1, GetTime()
             Bank.Sending()
         end))
     end

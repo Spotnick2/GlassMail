@@ -375,6 +375,12 @@ function Bank.Sending()
     attempts[#attempts + 1] = { at = now, stacks = stacks }
 end
 
+-- The client refused the SendMail of this very frame: it never left.
+function Bank.Refused()
+    local last = attempts[#attempts]
+    if last and last.at == GetTime() then attempts[#attempts] = nil end
+end
+
 -- A send succeeded. Only one attempt remembered: it's that one, and its stacks
 -- are leaving. Else it may be any of them, a failed or an old one too: every
 -- attempt's stacks, for a few seconds, and all stay remembered, since the

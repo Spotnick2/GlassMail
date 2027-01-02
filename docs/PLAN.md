@@ -1738,7 +1738,9 @@ is prepared at a time, and the next click plans again. (It replaces `Bank.Plan` 
   they become *departing*. No answer says whose it is, so a send is remembered for 5 minutes, and a
   success with more than one remembered leaves out all their stacks, for 10 s only (the same when
   which stack was attached can't be told). How long the rows wait is apart: every send's answer, or
-  60 s; `MAIL_FAILED` with an itemID is a take's, never an answer:
+  60 s. An unanswered send may still answer late, so the next answer counts as its own and a newer
+  send keeps waiting. `MAIL_FAILED` with an itemID is a take's, and `SECURE_TRANSFER_CANCEL` says
+  nothing (session 6); a refused name (error 457) ends its send at once:
   while its slot still shows that item and count, a departing stack is left out of the movable
   stacks, of the totals, and of the check after Prepare. Its entry goes when the slot shows anything
   else (looked at on each bag update, the drawer open or not). No timeout when it is sure, and a close of the

@@ -117,7 +117,8 @@ offWith(function() GM.Ops.Running = function() return true end end, function() G
 offWith(function() SendMail("Someone", "x", "") end, function() WoW.fire("MAIL_SEND_SUCCESS") end, "a send in flight")
 offWith(function() SendMail("Someone", "x", "") end, function() WoW.fire("MAIL_FAILED") end, "  (a failure ends it too)")
 offWith(function() SendMail("Someone", "x", "") end, function() WoW.advance(61) end, "  (and 60 s)")
-offWith(function() WoW.fire("SECURE_TRANSFER_CONFIRM_SEND_MAIL") end, function() WoW.fire("SECURE_TRANSFER_CANCEL") end,
+-- A cancelled dialog sends nothing (session 6): the 60 s end it.
+offWith(function() WoW.fire("SECURE_TRANSFER_CONFIRM_SEND_MAIL") end, function() WoW.advance(61) end,
     "the stranger dialog up")
 local copper = MoneyInputFrame_GetCopper
 offWith(function() MoneyInputFrame_GetCopper = function() return WoW.Secret("m") end end,

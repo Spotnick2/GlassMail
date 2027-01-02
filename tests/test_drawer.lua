@@ -287,6 +287,38 @@ prepareOre()
 swapOwner("P-NEW")                       -- no refresh: nothing told the drawer
 b = row("Brom Smith"); press(b); release(b)
 eq(attached() .. tostring(T.prepared()), "nil", "  unseen until the click: dropped there, nothing attached")
+-- One of two rules saved the character's old name; the list loses them before
+-- the drawer hears of it. The row's own key stays.
+swapOwner("P-BROM")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+Bank.SetTo(herbRule, G, "Old Brom", "P-BROM")
+prepareOre()
+Store.Chars()["P-BROM"] = nil
+b = row("Brom Smith"); press(b); release(b)
+check(not attached():find("765", 1, true), "one prepared item goes to another name since: it isn't attached")
+check(not T.prepared() or T.prepared().state == "preparing", "  the batch is dropped")
+WoW.serveSplits(); clearDraft()
+WoW.fire("PLAYER_REGEN_DISABLED"); WoW.fire("PLAYER_REGEN_ENABLED")   -- forgets what that click prepared
+char("P-BROM", "Brom Smith")
+Bank.SetTo(herbRule, G)
+-- Changed while the split is on its way: every row waits for the bags.
+bags({ [1] = { id = ORE, count = 5 }, [2] = { id = HERB, count = 4 } })
+UI.Refresh()
+click("Brom Smith")
+eq(T.prepared().state, "preparing", "(a split on its way)")
+Bank.SetTo(oreRule, G, "Vault Keeper", "P-VAULT")
+check(not names():find("%a,") and not names():find("%a$"), "changed while preparing: every row stays off")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+WoW.serveSplits()
+eq(T.prepared(), nil, "  the bags show the split: the batch is dropped, even changed back")
+check(row("Vault Keeper"):IsEnabled(), "  and the rows are back")
+-- Changed and changed back with the drawer closed.
+prepareOre()
+UI.Close()
+Bank.SetTo(oreRule, G, "Vault Keeper", "P-VAULT")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+UI.Toggle()
+eq(T.prepared(), nil, "changed with the drawer closed: dropped too")
 clearDraft()
 swapOwner("P-BROM")
 Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
@@ -410,18 +442,45 @@ end }) do
     draft(1); SendMail("Brom Smith", "", ""); unlock()
     over()
     draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
-    eq(slots() .. tostring(T.pendingSend()), "1? 2?nil", "no answer, then " .. what .. " and another send: nothing left waiting")
+    eq(slots() .. tostring(T.pendingSend()), "1? 2?" .. tostring(T.pendingSend()),
+        "no answer, then " .. what .. " and another send: a success may be either's")
+    check(T.pendingSend() ~= nil, "  so the rows wait for the other")
+    WoW.fire("MAIL_SEND_SUCCESS")
+    eq(T.pendingSend(), nil, "  it came")
+    draft(3); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+    eq(T.pendingSend(), nil, "  the next send waits for its own only")
 end
--- A slow send outlives the wait; the next is refused without an answer.
+-- A slow send outlives the wait, and succeeds after the next one started.
 fresh(five(3))
 draft(1); SendMail("Brom Smith", "", ""); unlock()
 WoW.advance(61)
-draft(2); SendMail("Brom", "", ""); unlock(); WoW.draft.items = {}
+draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}
 WoW.fire("MAIL_SEND_SUCCESS")
+check(UI.State() == "off", "a late success: the rows still wait for the newer send")
 WoW.bags[0].items[1] = nil; WoW.fire("BAG_UPDATE_DELAYED")
-eq(slots(), "2?", "a late success: the later send's stack isn't taken as sent for good")
-WoW.advance(11)
+eq(slots(), "2?", "  whose stack isn't taken as sent for good")
+WoW.advance(61)
 eq(summary(), "Brom Smith:5", "  it counts again: two stacks, keep 5")
+-- A one-word name: only an error, in the SendMail's frame, after it.
+fresh(five(3))
+draft(1); SendMail("Brom", "", ""); WoW.fire("UI_ERROR_MESSAGE", 3, "another")
+check(T.pendingSend() ~= nil, "another error says nothing of the send")
+WoW.fire("UI_ERROR_MESSAGE", WoW.Secret("e"), "?")
+WoW.fire("UI_ERROR_MESSAGE", 457, "Please enter a full character name.")
+eq(T.pendingSend(), nil, "a refused name: nothing to wait for")
+unlock()
+draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}
+WoW.advance(0.5)
+WoW.fire("UI_ERROR_MESSAGE", 457, "Please enter a full character name.")
+check(T.pendingSend() ~= nil, "  the same error in a later frame isn't this send's")
+WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots(), "2", "  and the refused one is no candidate: the next is sure")
+-- A late send that never answers stops counting.
+fresh(five(3))
+draft(1); SendMail("Brom Smith", "", ""); unlock()
+WoW.advance(400)
+draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+eq(T.pendingSend(), nil, "unanswered for 5 minutes: the next send's answer is its own")
 -- Two sends, the second answer long after the first.
 fresh(five(4))
 draft(1); SendMail("Brom Smith", "", "")
