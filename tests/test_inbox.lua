@@ -38,7 +38,9 @@ local function step(dt) WoW.tick(dt or 0.2) end   -- WoW.tick moves the clock (W
 local function last() return WoW.mailCalls[#WoW.mailCalls] end
 local function callText(c) return c and (c[1] .. "(" .. tostring(c[2]) .. (c[3] and (", " .. c[3]) or "") .. ")") end
 local function click(b) b._scripts.OnClick(b, "LeftButton") end
-local function selectedCount() local n = 0; for _ in pairs(I.selected()) do n = n + 1 end; return n end
+local function selectedCount() return GM.Picks.Size(I.selected()) end
+-- A set (Core/Picks.lua) with this one mail, which has no twin.
+local function only(fp) local set = {}; GM.Picks.TickOnly(set, fp); return set end
 local function calls() return #WoW.mailCalls end
 
 WoW.fire("MAIL_SHOW")
@@ -57,17 +59,17 @@ eq(rows[4].action, "delete", "an empty mail Blizzard deletes: Delete")
 check(not bar.frame:IsShown(), "no bar while nothing is selected")
 check(OA.count():IsShown(), "  the message count shows")
 
--- Twins and loading mail can't be ticked.
+-- Loading mail can't be ticked; twins can (tests/test_picks.lua).
 table.insert(WoW.inbox, hello(1))
 update()
-check(not rows[2].check:IsEnabled() and not rows[5].check:IsEnabled(), "identical mails: both checkboxes disabled")
-check(not rows[2].icon:IsEnabled(), "  and their icons")
-eq(rows[2].why, "Identical to another mail: use the row itself", "  with why")
+check(rows[2].check:IsEnabled() and rows[5].check:IsEnabled(), "identical mails: both checkboxes work")
+check(rows[2].icon:IsEnabled(), "  and their Return icons")
 table.remove(WoW.inbox, 5)
 WoW.inbox[2].items = { [1] = { id = ORE, count = 1, link = false } }
 update()
 check(not rows[2].check:IsEnabled(), "an attachment not linked yet: disabled")
-eq(rows[2].why, "Loading...", "  loading")
+rows[2].check._scripts.OnEnter(rows[2].check)
+check(table.concat(GameTooltip._lines, "|"):find("Loading...", 1, true) ~= nil, "  loading")
 WoW.inbox[2].items = nil
 update()
 check(rows[2].check:IsEnabled(), "linked: enabled")
@@ -235,7 +237,7 @@ eq(GM.Ops.Kind(), "return", "  waits")
 step(5)
 eq(stopped, "mail still loading", "  stops at the bound")
 check(rows[1].check:IsEnabled(), "  the controls come back")
-GM.Ops.OpenSelected({ [rows[1].fp] = true }, { keepFree = 0 }, onStop)
+GM.Ops.OpenSelected(only(rows[1].fp), { keepFree = 0 }, onStop)
 n = calls()
 step(); step(1)
 eq(calls(), n, "a selected run sends nothing while a mail loads")
@@ -253,7 +255,7 @@ WoW.inbox = { supplies(), hello(2) }
 WoW.inbox[2].items = { [1] = { id = ORE, count = 1, link = false } }
 update()
 stopped = nil
-GM.Ops.OpenSelected({ [rows[1].fp] = true }, { keepFree = 0 }, onStop)
+GM.Ops.OpenSelected(only(rows[1].fp), { keepFree = 0 }, onStop)
 step()
 step(3)
 WoW.inbox[2].items = nil

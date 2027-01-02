@@ -17,6 +17,7 @@ Glass.lua
 Suite.lua
 Skin.lua
 Core\Mailbox.lua
+Core\Picks.lua
 Core\Loot.lua
 Core\Ops.lua
 Core\Store.lua

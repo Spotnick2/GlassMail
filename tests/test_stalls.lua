@@ -12,6 +12,8 @@ local GM = loadAddon()
 local Ops = GM.Ops
 WoW.fire("MAIL_SHOW")
 
+-- A set (Core/Picks.lua) with this one mail, which has no twin.
+local function only(fp) local set = {}; GM.Picks.TickOnly(set, fp); return set end
 local stopped, leftover   -- leftover: what a selection's run still followed at its end
 local function onStop(r)
     stopped, leftover = r.stopReason, 0
@@ -192,13 +194,13 @@ local function unknownItem() return { sender = "Alt", subject = "new", items = {
 WoW.itemRequests = {}
 begin({ unknownItem() })
 local fp = GM.Scan.Inbox().mails[1].fp
-Ops.OpenSelected({ [fp] = true }, { keepFree = 0 }, onStop)
+Ops.OpenSelected(only(fp), { keepFree = 0 }, onStop)
 for _ = 1, 10 do step() end
 check(Ops.Running(), "an item not cached: a selection's run waits")
 eq(#WoW.itemRequests, 1, "  its data asked for, once")
 for _ = 1, 20 do step() end
 eq(stopped, "done", "  and ends after 5 s")
-Ops.OpenSelected({ [fp] = true }, { keepFree = 0 }, onStop)
+Ops.OpenSelected(only(fp), { keepFree = 0 }, onStop)
 step()
 WoW.itemInfo[NEW] = { maxStack = 5, family = 0 }
 step(0.3)
@@ -219,7 +221,7 @@ eq(#WoW.mailCalls, 2, "  one try each")
 -- A selected mail is followed only to what is surely its own remains.
 local function select(inbox, i)
     begin(inbox)
-    Ops.OpenSelected({ [GM.Scan.Inbox().mails[i].fp] = true }, { keepFree = 0 }, onStop)
+    Ops.OpenSelected(only(GM.Scan.Inbox().mails[i].fp), { keepFree = 0 }, onStop)
     step()
 end
 local function targets()

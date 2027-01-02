@@ -14,8 +14,9 @@
 --
 -- Open All has no remembered target: each dispatch takes the mail that a
 -- fresh scan finds eligible now, so identical mails (twins) are fine here.
--- Remembered targets (the selection, a Return or Delete) are acted on only
--- when exactly one mail has their fingerprint. That a take is confirmed doesn't
+-- Remembered targets (the selection, a Return or Delete) are Core/Picks.lua
+-- sets: a mail and its place among identical ones, checked on a fresh scan in
+-- the frame of the call. That a take is confirmed doesn't
 -- say which mail is which: a selected mail is followed to what the take left
 -- of it only when nothing looked like that before and one mail does after.
 --
@@ -29,7 +30,7 @@
 GlassMail = GlassMail or {}
 local GM = GlassMail
 local API = GM.API
-local Scan, Loot = GM.Scan, GM.Loot
+local Scan, Loot, Picks = GM.Scan, GM.Loot, GM.Picks
 local Ops = {}
 GM.Ops = Ops
 
@@ -60,6 +61,10 @@ function Ops.Items() return run and run.kind == "items" and run.opts.items or ni
 
 -- A selected run's live targets: the selection, moved to each residual.
 function Ops.Targets() return run and run.opts.only end
+
+-- An action is sent and not confirmed yet: the inbox may show its effect
+-- before Ops has accounted for it.
+function Ops.Pending() return run ~= nil and run.attempt ~= nil end
 
 -- A letter open in OpenMailFrame (see the header).
 function Ops.LetterOpen()
@@ -135,15 +140,13 @@ function Ops.OpenAll(opts, onStop, onChange)
     return start("openall", { types = opts.types, keepFree = opts.keepFree, failed = {} }, onStop, onChange)
 end
 
--- Take from the selected mails only (a set of fingerprints, copied): no type
+-- Take from the selected mails only (a Core/Picks.lua set, copied): no type
 -- filter, COD and GM still left, keepFree kept. Each confirmed take moves its
 -- target to what it left, onChange(from, to) (to nil: emptied, or it can't be
 -- told from another mail);
 -- onStop's run.opts.only is what is left of the selection.
-function Ops.OpenSelected(fps, opts, onStop, onChange)
-    local only = {}
-    for fp in pairs(fps) do only[fp] = true end
-    return start("selected", { only = only, keepFree = opts.keepFree, failed = {} }, onStop, onChange)
+function Ops.OpenSelected(set, opts, onStop, onChange)
+    return start("selected", { only = Picks.Copy(set), keepFree = opts.keepFree, failed = {} }, onStop, onChange)
 end
 
 -- I4: take every copy of these items (a set of itemIDs, copied) across the
@@ -155,13 +158,17 @@ function Ops.TakeItems(ids, opts, onStop, onChange)
     return start("items", { items = items, keepFree = opts.keepFree, failed = {} }, onStop, onChange)
 end
 
--- Return or delete the one mail with this fingerprint: kind "return" (only
--- when Blizzard would return it: not InboxItemCanDelete) or "delete" (only
--- an empty mail it lets us delete). onStop(run): stopReason "done" once the
--- mail left the inbox.
-function Ops.Act(kind, fp, onStop)
+-- Return or delete one mail: a set with that one tick, or the fingerprint of a
+-- mail that must have no twin. Kind "return" (only when Blizzard would return
+-- it: not InboxItemCanDelete) or "delete" (only an empty mail it lets us
+-- delete, and never one of several identical: their letters may differ).
+-- onStop(run): stopReason "done" once the mail left the inbox; run.acted is
+-- then its { fp, place }.
+function Ops.Act(kind, target, onStop)
     if kind ~= "return" and kind ~= "delete" then return false end
-    return start(kind, { target = fp }, onStop)
+    local set = {}
+    if type(target) == "string" then Picks.TickOnly(set, target) else set = Picks.Copy(target) end
+    return start(kind, { target = set }, onStop)
 end
 
 -- A scanned mail's row action: "return", "delete" (empty mail only) or nil.
@@ -182,26 +189,44 @@ local function call(fn, ...)
     return ok
 end
 
--- How many of the scan's mails have this one's header: what a take changes
+-- The scan's mails with this one's header: what a take changes
 -- (the money, or the number of attachments), and no link, which may load at
 -- any time. Only for a scan whose headers were all read.
 local function sameHeader(snap, m)
-    local n = 0
+    local list = {}
     for _, o in ipairs(snap.mails) do
         if o.sender == m.sender and o.subject == m.subject and o.money == m.money and o.cod == m.cod
-            and o.wasReturned == m.wasReturned and (o.itemCount or 0) == (m.itemCount or 0) then n = n + 1 end
+            and o.wasReturned == m.wasReturned and (o.itemCount or 0) == (m.itemCount or 0) then list[#list + 1] = o end
     end
-    return n
+    return list
 end
 
--- A Return or Delete: the one current match, its rule checked again now.
+local function sameFingerprint(snap, fp)
+    local list = {}
+    for _, o in ipairs(snap.mails) do if o.fp == fp then list[#list + 1] = o end end
+    return list
+end
+
+-- The mail acted on among those like it: their ages and its place.
+local function among(list, m)
+    for i, o in ipairs(list) do if o == m then return { ages = Picks.Ages(list), place = i } end end
+end
+
+-- One fewer than before, and by their ages the one acted on is the one gone: a
+-- twin that left on its own isn't our action.
+local function oneFewer(list, before, twins, snap)
+    return #list == before - 1 and (not twins or Picks.Left(twins.ages, twins.place, list, snap.time))
+end
+
+-- A Return or Delete: the ticked mail as it is now, its rule checked again.
 local function dispatchAct(t, snap)
-    local fp = run.opts.target
-    if (Scan.Count(snap)[fp] or 0) ~= 1 then return finish("mail changed") end
-    local m
-    for _, mail in ipairs(snap.mails) do if mail.fp == fp then m = mail end end
-    if Ops.RowAction(m) ~= run.kind then return finish("mail changed") end
-    run.attempt = { fp = fp, kind = run.kind, before = 1, loaded = snap.loaded, deadline = t + Ops.TIMEOUT }
+    local _, list = Picks.Indices(run.opts.target, snap)
+    local m = list[1]
+    if #list ~= 1 or Ops.RowAction(m) ~= run.kind then return finish("mail changed") end
+    local place, size = Picks.Place(snap, m)
+    if run.kind == "delete" and size > 1 then return finish("mail changed") end
+    run.attempt = { fp = m.fp, place = place, kind = run.kind, before = size, loaded = snap.loaded,
+        twins = among(sameFingerprint(snap, m.fp), m), deadline = t + Ops.TIMEOUT }
     run.lastDispatch = t
     if API.debug then API.Debug(run.kind .. " mail " .. m.index .. " of " .. snap.loaded) end
     if not call(run.kind == "return" and "ReturnInboxItem" or "DeleteInboxItem", m.index) then finish("error") end
@@ -241,13 +266,8 @@ local function dispatch(t)
     end
     run.loading = nil
     if run.opts.target then return dispatchAct(t, snap) end
-    if only then
-        -- A target that is gone, or now has a twin, leaves the selection.
-        local counts = Scan.Count(snap)
-        for fp in pairs(only) do
-            if counts[fp] ~= 1 then only[fp] = nil end
-        end
-    end
+    -- A target that is gone, or can't be told from its twins, leaves the selection.
+    if only then Picks.Settle(only, snap) end
     local action = Loot.Next(snap, bags, run.opts)
     if not action then
         -- Only mail (or an item's facts) still loading is left: look again for
@@ -265,8 +285,9 @@ local function dispatch(t)
     for _, it in ipairs(m.items) do
         if action.kind == "item" and it.slot == action.slot then count = it.count end
     end
+    local like = sameHeader(snap, m)
     run.attempt = { mail = m, fp = m.fp, kind = action.kind, itemID = action.itemID, isCurrency = action.isCurrency,
-        count = count, money = m.money, before = sameHeader(snap, m), deadline = t + Ops.TIMEOUT }
+        count = count, money = m.money, before = #like, deadline = t + Ops.TIMEOUT }
     if snap.resolved then run.attempt.fpBefore = Scan.Count(snap)[m.fp] end
     if only then
         -- What the take should leave, to follow the target: not for its last
@@ -275,6 +296,10 @@ local function dispatch(t)
         local last = (action.kind == "money") and #m.items == 0 or (action.kind == "item" and #m.items == 1 and m.money == 0)
         local residual = not last and Scan.Residual(m, action.kind, action.slot) or nil
         if residual and not Scan.Count(snap)[residual] then run.attempt.residual = residual end
+        run.attempt.place = Picks.Place(snap, m)
+        -- Only for a selection: Open All may credit a twin, it remembers none.
+        run.attempt.twins = among(like, m)
+        run.attempt.fpTwins = among(sameFingerprint(snap, m.fp), m)
     end
     run.bagSeen = false
     run.lastDispatch = t
@@ -295,28 +320,29 @@ local function resolve()
     local snap = Scan.Inbox()
     if a.kind == "return" or a.kind == "delete" then
         if not snap.resolved then return end   -- a mail still loading confirms nothing
-        if (Scan.Count(snap)[a.fp] or 0) ~= a.before - 1 or snap.loaded ~= a.loaded - 1 then return end
+        if not oneFewer(sameFingerprint(snap, a.fp), a.before, a.twins, snap) or snap.loaded ~= a.loaded - 1 then return end
         run.attempt = nil
+        run.acted = { fp = a.fp, place = a.place }
         return finish("done")
     end
-    local after = snap.headers and sameHeader(snap, a.mail)
+    local like = snap.headers and sameHeader(snap, a.mail)
     if API.debug then
-        API.Debug(("inbox update: %s like it, was %d; %d loaded"):format(tostring(after or "unreadable"), a.before,
+        API.Debug(("inbox update: %s like it, was %d; %d loaded"):format(tostring(like and #like or "unreadable"), a.before,
             snap.loaded))
     end
     local counts = Scan.Count(snap)
-    local exact = a.fpBefore and snap.resolved and (counts[a.fp] or 0) == a.fpBefore - 1
-    if after ~= a.before - 1 and not exact then return end
+    local exact = a.fpBefore and snap.resolved and oneFewer(sameFingerprint(snap, a.fp), a.fpBefore, a.fpTwins, snap)
+    if not (like and oneFewer(like, a.before, a.twins, snap)) and not exact then return end
     run.attempt = nil
     local only, left = run.opts.only, nil
     if only then
-        only[a.fp] = nil
+        Picks.Acted(only, a.fp, a.place)
         -- One mail like its remains: followed. None yet while mail is loading:
         -- kept, and the next dispatch, on a whole inbox, drops it unless there
         -- is exactly one.
         local n = a.residual and (counts[a.residual] or 0)
         if n == 1 or (n == 0 and not snap.resolved) then left = a.residual end
-        if left then only[left] = true end
+        if left then Picks.TickOnly(only, left) end
     end
     if a.kind == "money" then
         run.stats.money = run.stats.money + a.money

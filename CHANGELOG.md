@@ -10,6 +10,10 @@
   and says so in chat.
 - **Mail still loading gets a few seconds** before Open All says it is done, instead of being left
   behind.
+- **Identical mails can be ticked**, opened and returned like any other, each on its own row. If
+  the mailbox changes so that Glass Mail can't tell which one you ticked, it unticks them instead
+  of guessing. Delete still needs the letter open when several mails look the same, since their
+  letters may differ.
 
 ## v1.2.0
 
