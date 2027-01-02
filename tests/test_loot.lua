@@ -56,7 +56,7 @@ WoW.inbox = {
       items = { [1] = { id = ORE, count = 5 } } },
     { sender = "C", subject = "two", items = { [2] = { id = ORE, count = 1 }, [3] = { id = FOOD, count = 1 } } },
 }
-local opts = { keepFree = 0, failed = {}, types = { ah = true, system = true, player = true } }
+local opts = { keepFree = 0, order = "newest", failed = {}, types = { ah = true, system = true, player = true } }
 local a = Loot.Next(GM.Scan.Inbox(), Loot.Bags(), opts)
 eq(a and a.mail.index, 3, "COD and GM mail are left to the player")
 eq(a.kind, "money", "  money first")
@@ -106,7 +106,7 @@ eq(Loot.Tally(snap, Loot.Bags(), sel).left, 1, "  only it is counted")
 
 -- I4: only these items (opts.items), never money, no type filter -------------------
 local function items(set, extra)
-    local o = { items = set, keepFree = 0, failed = {}, types = { ah = false, system = false, player = false } }
+    local o = { items = set, keepFree = 0, order = "newest", failed = {}, types = { ah = false, system = false, player = false } }
     for k, v in pairs(extra or {}) do o[k] = v end
     return o
 end

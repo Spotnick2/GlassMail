@@ -298,7 +298,7 @@ end
 local function onOpen()
     if Ops.Kind() == "selected" then return Ops.Stop("stopped") end
     if busy() or Ops.LetterOpen() or not snap.resolved or next(selected) == nil then return end
-    Ops.OpenSelected(selected, { keepFree = GM.db.keepFree }, function(r)
+    Ops.OpenSelected(selected, { keepFree = GM.db.keepFree, order = GM.db.openOrder }, function(r)
         -- What is left of the run's targets, moved to their residuals, is the
         -- selection again; not once the mailbox closed (its close may have
         -- cleared the selection before this run heard of it).

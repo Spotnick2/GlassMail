@@ -19,6 +19,7 @@ local function inbox()
 end
 inbox()
 local GM = loadAddon()
+GM.Settings.SetOpenOrder("newest")   -- the scenarios read top down; the default is test_order.lua's
 local O = GM._test.openAll
 local button = O.button()
 local function step(dt) WoW.tick(dt or 0.2) end   -- WoW.tick moves the clock (WowTestKit #9)

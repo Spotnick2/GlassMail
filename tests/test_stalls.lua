@@ -32,7 +32,7 @@ local function begin(inbox)
 end
 local function openAll(inbox)
     begin(inbox)
-    check(Ops.OpenAll({ types = {}, keepFree = 0 }, onStop), "  (a run starts)")
+    check(Ops.OpenAll({ types = {}, keepFree = 0, order = "newest" }, onStop), "  (a run starts)")
     step()
 end
 local function sale(money)
@@ -119,7 +119,7 @@ eq(Ops.Stats().money, 0, "  nor when it is back")
 begin({ ore(), ore(3, "another") })
 WoW.inbox[1].items[2] = { id = FOOD, count = 1 }
 WoW.inbox[2].items[1].link = false
-Ops.OpenAll({ types = {}, keepFree = 0 }, onStop)
+Ops.OpenAll({ types = {}, keepFree = 0, order = "newest" }, onStop)
 step()
 WoW.inbox[1].items[1] = nil
 update()
@@ -130,7 +130,7 @@ openAll({ ore(), ore() })
 Ops.Stop()
 begin({ ore(), ore() })
 WoW.inbox[2].items[1].link = false
-Ops.OpenAll({ types = {}, keepFree = 0 }, onStop)
+Ops.OpenAll({ types = {}, keepFree = 0, order = "newest" }, onStop)
 step()
 eq(last(), "TakeInboxItem(1, 1)", "a twin still loading: the other is taken")
 WoW.inbox[2].items[1].link = nil
@@ -175,7 +175,7 @@ eq(#WoW.mailCalls, 2, "  nothing sent meanwhile")
 -- Only mail still loading is left: look again, for a while.
 begin({ ore() })
 WoW.inbox[1].items[1].link = false
-Ops.OpenAll({ types = {}, keepFree = 0 }, onStop)
+Ops.OpenAll({ types = {}, keepFree = 0, order = "newest" }, onStop)
 step(); step(1); step(1)
 check(Ops.Running(), "only mail still loading: the run waits")
 WoW.inbox[1].items[1].link = nil   -- no MAIL_INBOX_UPDATE comes with it
@@ -183,7 +183,7 @@ step(0.3)
 eq(last(), "TakeInboxItem(1, 1)", "  and takes it once it's there")
 begin({ ore() })
 WoW.inbox[1].items[1].link = false
-Ops.OpenAll({ types = {}, keepFree = 0 }, onStop)
+Ops.OpenAll({ types = {}, keepFree = 0, order = "newest" }, onStop)
 for _ = 1, 30 do step() end
 eq(stopped, "done", "  never loading: it ends after 5 s")
 eq(#WoW.mailCalls, 0, "  nothing taken")
@@ -194,13 +194,13 @@ local function unknownItem() return { sender = "Alt", subject = "new", items = {
 WoW.itemRequests = {}
 begin({ unknownItem() })
 local fp = GM.Scan.Inbox().mails[1].fp
-Ops.OpenSelected(only(fp), { keepFree = 0 }, onStop)
+Ops.OpenSelected(only(fp), { keepFree = 0, order = "newest" }, onStop)
 for _ = 1, 10 do step() end
 check(Ops.Running(), "an item not cached: a selection's run waits")
 eq(#WoW.itemRequests, 1, "  its data asked for, once")
 for _ = 1, 20 do step() end
 eq(stopped, "done", "  and ends after 5 s")
-Ops.OpenSelected(only(fp), { keepFree = 0 }, onStop)
+Ops.OpenSelected(only(fp), { keepFree = 0, order = "newest" }, onStop)
 step()
 WoW.itemInfo[NEW] = { maxStack = 5, family = 0 }
 step(0.3)
@@ -221,7 +221,7 @@ eq(#WoW.mailCalls, 2, "  one try each")
 -- A selected mail is followed only to what is surely its own remains.
 local function select(inbox, i)
     begin(inbox)
-    Ops.OpenSelected(only(GM.Scan.Inbox().mails[i].fp), { keepFree = 0 }, onStop)
+    Ops.OpenSelected(only(GM.Scan.Inbox().mails[i].fp), { keepFree = 0, order = "newest" }, onStop)
     step()
 end
 local function targets()

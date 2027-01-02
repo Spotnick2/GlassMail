@@ -17,6 +17,7 @@ local DEFAULTS = {
     -- Open All (I1): which mail it takes, and the general bag slots it keeps free.
     openAH = true, openSystem = true, openPlayer = true,
     keepFree = 0,     -- one of GM.Loot.KEEP_FREE
+    openOrder = "oldest",   -- one of GM.Loot.ORDERS; Open (n) and the item grid follow it too
     -- X3: trades blocked while the mailbox is open, a chat line when new mail comes.
     tradeBlock = true, newMailAlert = true,
     -- M2's memory (Core/Store.lua): play days before a recent recipient, an own
@@ -35,10 +36,12 @@ GM.DEFAULTS = DEFAULTS
 -- DEFAULTS, so a changed default reaches everyone. Saved keys equal to the
 -- default are dropped. Nothing may REQUIRE a value to have survived
 -- (GlassChat's rule).
-local function validKeepFree(n)
-    for _, v in ipairs(GM.Loot.KEEP_FREE) do if v == n then return true end end
+local function among(list, x)
+    for _, v in ipairs(list) do if v == x then return true end end
     return false
 end
+local function validKeepFree(n) return among(GM.Loot.KEEP_FREE, n) end
+local function validOrder(o) return among(GM.Loot.ORDERS, o) end
 
 local function ensureDefaults()
     if type(GlassMailDB) ~= "table" then GlassMailDB = {} end
@@ -49,6 +52,7 @@ local function ensureDefaults()
     -- A skin this version doesn't know falls back to the default.
     if db.skin ~= nil and not GM.Skin.IsValid(db.skin) then db.skin = nil end
     if db.keepFree ~= nil and not validKeepFree(db.keepFree) then db.keepFree = nil end
+    if db.openOrder ~= nil and not validOrder(db.openOrder) then db.openOrder = nil end
     if db.expiryDays ~= nil and not GM.Store.ValidExpiry(db.expiryDays) then db.expiryDays = nil end
     if db.recentMax ~= nil and not GM.Store.ValidRecentMax(db.recentMax) then db.recentMax = nil end
     if db.autofill ~= nil and type(db.autofill) ~= "boolean" then db.autofill = nil end
@@ -95,6 +99,13 @@ end
 function Settings.SetKeepFree(n)
     if not validKeepFree(n) then return false end
     GM.db.keepFree = n
+    return true
+end
+
+-- False unless "oldest" or "newest". A run under way keeps its order.
+function Settings.SetOpenOrder(o)
+    if not validOrder(o) then return false end
+    GM.db.openOrder = o
     return true
 end
 

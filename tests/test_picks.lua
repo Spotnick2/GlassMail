@@ -18,6 +18,7 @@ local function other(days) return { who = "other", daysLeft = days or 27, sender
 
 WoW.inbox = { oil("A", 28.3), oil("B", 28.2), oil("C", 28.1) }
 local GM = loadAddon()
+GM.Settings.SetOpenOrder("newest")   -- the scenarios read top down; the default is test_order.lua's
 local I, Sel, Ops = GM._test.inbox, GM.Selection, GM.Ops
 local rows, bar = I.rows, I.bar()
 WoW.fire("MAIL_SHOW")
@@ -252,7 +253,7 @@ WoW.ctrl = false
 do
     local s, set = GM.Scan.Inbox(), {}
     GM.Picks.Tick(set, s, { s.mails[1], s.mails[2] }, true)
-    Ops.OpenSelected(set, { keepFree = 0 }, function() end)
+    Ops.OpenSelected(set, { keepFree = 0, order = "newest" }, function() end)
     step()
     eq(last(), "TakeInboxMoney(1)", "twins with 7 and 4 seconds left, the first one's gold asked for")
     WoW.now = WoW.now + 4
@@ -266,7 +267,7 @@ do
     reset(gold("A", 300 / 86400), gold("B", 200 / 86400))
     s, set = GM.Scan.Inbox(), {}
     GM.Picks.Tick(set, s, { s.mails[1], s.mails[2] }, true)
-    Ops.OpenSelected(set, { keepFree = 0 }, function() end)
+    Ops.OpenSelected(set, { keepFree = 0, order = "newest" }, function() end)
     step(); gone(1)
     eq(Ops.Stats().money, 7, "minutes left, only the other can be the one left: confirmed")
     Ops.Stop()
@@ -663,7 +664,7 @@ snap = GM.Scan.Inbox()
 target = {}
 GM.Picks.Tick(target, snap, snap.mails[1], true)
 GM.Picks.Tick(target, snap, snap.mails[2], true)
-Ops.OpenSelected(target, { keepFree = 0 }, function() end)
+Ops.OpenSelected(target, { keepFree = 0, order = "newest" }, function() end)
 step(); gone(1)
 eq(GM.Picks.Size(target), 2, "a run works on a copy")
 Ops.Stop()

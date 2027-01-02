@@ -201,7 +201,7 @@ local function click(b)
         return
     end
     if not idle() then return end
-    Ops.TakeItems({ [e.id] = true }, { keepFree = GM.db.keepFree }, onStop, Bag.Refresh)
+    Ops.TakeItems({ [e.id] = true }, { keepFree = GM.db.keepFree, order = GM.db.openOrder }, onStop, Bag.Refresh)
 end
 
 local function newButton(parent, i)
