@@ -102,10 +102,10 @@ function Picks.Survivors(ages, mails, t)
     return false
 end
 
--- Some of these twins may be in their last minutes.
+-- Some of these twins may be in their last minutes: a missing age may be that.
 local function dying(ages, t)
     for i, d in ipairs(ages.days) do
-        if d and d - (t - ages.since[i]) / 86400 < Picks.LAST_DAYS then return true end
+        if not d or d - (t - ages.since[i]) / 86400 < Picks.LAST_DAYS then return true end
     end
     return false
 end
@@ -113,7 +113,8 @@ end
 -- `mails` is one fewer than `ages` was taken from: is the mail at this place
 -- the one that left? Not when those left can't be the others. A twin leaves on
 -- its own only by expiring, so in their last minutes it must also be the only
--- one that can have left; before that, twins sent together (equal ages) pass.
+-- one that can have left, and so when an age is missing; before that, twins sent
+-- together (equal ages) pass.
 function Picks.Left(ages, place, mails, t)
     if Picks.Survivors(without(ages, place), mails, t) == false then return false end
     if dying(ages, t) then
@@ -124,7 +125,7 @@ function Picks.Left(ages, place, mails, t)
     return true
 end
 
--- A mail with twins, one of them about to expire: only all of them can be ticked.
+-- A mail with twins, one of them about to expire (or of unknown age): only all of them can be ticked.
 function Picks.Expiring(snap, m)
     local mails = groups(snap)[m.fp] or {}
     return #mails > 1 and dying(Picks.Ages(mails), snap.time)

@@ -42,7 +42,7 @@ local RETURN_ICON = "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up"
 local DELETE_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
 local LOADING = "Loading..."
 local TWIN = "Identical to another mail, but their letters may differ: open it to delete it"
-local EXPIRING = "One of several identical mails, and one is about to expire: to take from them, tick them all"
+local EXPIRING = "One of several identical mails, and one is about to expire or has no known expiry: to take from them, tick them all"
     .. " (ctrl-click or shift-click from another mail); to return one, open the letter"
 local WAITING = "Waiting for mail to load"
 local AMBER = { 1, 0.7, 0.28 }

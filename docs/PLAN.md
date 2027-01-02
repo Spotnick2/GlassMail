@@ -47,7 +47,7 @@ review's main corrections are listed at the end.
     group has the same size and every place aged alike, by no more than the time passed. All
     ticked: kept while each one left can be one of them, by its age. A take or Return of a twin
     is confirmed only if those left can be the others; in a twin's last 10 minutes, when one can
-    leave on its own, also only if the one acted on can't be among them (else the run stops as
+    leave on its own, or when an age is missing, also only if the one acted on can't be among them (else the run stops as
     uncertain). Return next passes over a group with a twin in its last 10 minutes. A click is for the mail under the
     press. Our own confirmed action takes its place out.
     Anything else unticks the group. So do a twin's last 10 minutes (some ticked). Left open on purpose: twins that expire within 1.7 s of each

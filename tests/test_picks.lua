@@ -192,6 +192,7 @@ WoW.inbox[3].items[1].link = nil; event()
 eq(who(), "B", "  and once all is loaded")
 
 -- Seconds from expiry, the wrong one goes.
+local function with(m, money, items) m.money, m.items = money, items; return m end
 local function same(w, d) local m = oil(w, d); m.subject = "another"; return m end
 reset(oil("B", 1208 / 86400), oil("A", 604 / 86400), same("S", 20))
 check(rows[1].icon:IsEnabled() and rows[2].check:IsEnabled(), "twins with over 10 minutes left: their controls work")
@@ -277,6 +278,27 @@ step(); gone(1)
 eq(Ops.Stats().money, 7, "twins of one age, days left: a take is confirmed")
 Ops.Stop()
 
+for _, c in ipairs({ { 1200 / 86400, false, "the other's" }, { false, 1200 / 86400, "its own" } }) do
+    reset(gold("A", c[1]), gold("B", c[2]), with(same("S", 20), 0, {}))
+    WoW.inbox[3].sender = "S"; event()
+    check(not rows[1].check:IsEnabled() and not rows[1].icon:IsEnabled(), "twins, one without an age: their controls are disabled")
+    WoW.ctrl = true
+    click(rows[3].check)
+    WoW.ctrl = false
+    eq(who(), "A,B,S", "  ticked at once from another mail")
+    click(bar.open)
+    step(); gone(2)
+    check(Ops.Pending(), "  one leaves during a take, " .. c[3] .. " age unknown: not confirmed")
+    eq(Ops.Stats().money, 0, "  no gold counted")
+    Ops.Stop()
+end
+reset(gold("A", false))
+click(rows[1].check)
+click(bar.open)
+step(); gone(1)
+eq(Ops.Stats().money, 7, "a mail without twins or an age: its take is confirmed")
+Ops.Stop()
+
 -- Return next passes over a group about to expire.
 reset(oil("A", 28.3), oil("B", 300 / 86400), same("S", 20))
 WoW.ctrl = true
@@ -310,6 +332,38 @@ reset(oil("A", 1208 / 86400), oil("B", 604 / 86400))
 WoW.now = WoW.now + 600
 WoW.inbox[3] = other(0.001); event()
 check(not rows[2].check:IsEnabled(), "another sender's mail arriving doesn't renew the ages: about to expire")
+-- The same header, another content: not the same mail (Codex on #100).
+local function ore(n) return { id = ORE, count = n } end
+for _, c in ipairs({
+    { "another item", 7, { [1] = { id = FOOD, count = 5 } } },
+    { "another count", 7, { [1] = ore(4) } },
+    { "another slot", 7, { [2] = ore(5) } },
+    { "other money", 3, { [1] = ore(5) } },
+}) do
+    reset(with(oil("A", 1650 / 86400), 7, { [1] = ore(5) }), with(oil("B", 1550 / 86400), 7, { [1] = ore(5) }),
+        with(oil("C", 1050 / 86400), c[2], c[3]))
+    WoW.now = WoW.now + 500
+    WoW.inbox[3] = nil
+    WoW.inbox[1].daysLeft, WoW.inbox[2].daysLeft = 1150 / 86400, 1050 / 86400
+    event()
+    check(rows[1].check:IsEnabled() and rows[2].check:IsEnabled(), "refreshed to the old age of a mail with " .. c[1]
+        .. ": not about to expire")
+end
+-- What a take leaves is the same mail, and so is one still loading.
+for _, c in ipairs({
+    { "its gold taken", function(m) m.money = 0 end },
+    { "an item taken", function(m) m.items[1] = nil end },
+    { "its items withheld a moment", function(m) m.items[1].link = WoW.Secret("link") end, function(m) m.items[1].link = nil end },
+}) do
+    reset(with(oil("A", 28), 7, { [1] = ore(5), [2] = ore(3) }), with(oil("B", 1000 / 86400), 7, { [1] = ore(5), [2] = ore(3) }))
+    WoW.now = WoW.now + 250
+    for _, m in ipairs(WoW.inbox) do c[2](m) end
+    event()
+    WoW.now = WoW.now + 250
+    for _, m in ipairs(WoW.inbox) do if c[3] then c[3](m) end end
+    event()
+    check(not rows[2].check:IsEnabled(), c[1] .. ", the age not refreshed: its clock goes on, about to expire")
+end
 -- Each age has its own clock: a newcomer's doesn't renew an older one.
 reset(oil("B", 1000 / 86400))
 WoW.now = WoW.now + 500
@@ -431,6 +485,10 @@ do
     local copy = GM.Picks.Copy(set)
     GM.Picks.Tick(set, s, s.mails[3], true)
     eq(GM.Picks.Size(copy), 1, "ticking the original leaves the copy alone")
+    s = GM.Scan.Inbox()
+    eq(#select(2, GM.Picks.Indices(copy, s)), 1, "one of three ticked")
+    s.mails[3].daysLeft = nil
+    eq(#select(2, GM.Picks.Indices(copy, s)), 0, "  an age missing on the next scan: no tick is sure")
 end
 
 -- All of a group.
