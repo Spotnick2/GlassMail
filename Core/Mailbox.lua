@@ -44,7 +44,7 @@ local function canBe(old, m)
     for _, it in ipairs(old.items) do had[it.slot] = it end
     for _, it in ipairs(m.items) do
         local o = had[it.slot]
-        if not o or o.itemID ~= it.itemID or o.count ~= it.count then return false end
+        if not o or o.link ~= it.link or o.count ~= it.count then return false end
     end
     return true
 end

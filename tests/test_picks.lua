@@ -336,6 +336,7 @@ check(not rows[2].check:IsEnabled(), "another sender's mail arriving doesn't ren
 local function ore(n) return { id = ORE, count = n } end
 for _, c in ipairs({
     { "another item", 7, { [1] = { id = FOOD, count = 5 } } },
+    { "another variant of the item", 7, { [1] = { id = ORE, count = 5, link = "|Hitem:2770::::::::16:1486|h[item 2770]|h" } } },
     { "another count", 7, { [1] = ore(4) } },
     { "another slot", 7, { [2] = ore(5) } },
     { "other money", 3, { [1] = ore(5) } },
