@@ -1668,6 +1668,134 @@ A fourth entry in the window's sidebar, **Bank**, below the folders. The page re
 7. Close the mailbox with a filled draft: everything back in the bags.
 8. A full client exit: the bank and rules persist.
 
+## N1b: a character per rule (#98; owner, 2027-01-01; Codex gpt-6.2-astra, high, 3 rounds, consensus; step 1 built)
+
+Each kind of item goes to the character who uses it: herbs to the alchemist, cloth to the tailor.
+This replaces N1's "one bank, not a recipient per rule". Unchanged: a click fills an empty draft,
+the player presses Send, nothing is sent or scheduled by us, and every check of N1's Fill and
+Prepare. Two PRs: step 1 (a character per rule, the drawer), step 2 (finer rules).
+
+### Step 1: what is saved
+
+A rule gains an optional `to`: `to = { [group] = { name, guid? } }`, the same entry and the same
+check as `bank.banks[group]` (`cleanBank`). An entry that fails is dropped alone; an empty `to` is
+nil. Saved rules have none, so they keep going to the bank. It goes with its rule on Remove, and
+AddItem / AddCategory on a rule that exists leave it. An older Glass Mail drops `to` at load: its
+rules go to the bank again. `Bank.SetTo(rule, group, name, guid)`; name nil: back to the bank.
+
+### Step 1: where an item goes
+
+One pass reads `Registry.Current()` and `Registry.Characters()` once (#82: each read is costly).
+For each item with a rule (an item rule beats its category, as today):
+- the rule's `to[group]` when there is one, else the group's bank;
+- resolved as the bank is: by GUID for the current name, else the saved name. A character not
+  played for `expiryDays` leaves our own list, so a GUID nobody lists isn't a reason to hold (a
+  rarely played bank is the normal case). But when the list gives the saved name to another GUID,
+  the item stays: the address is someone else's now. The bank gets the same check;
+- this character itself: the item stays (a tailor keeps the cloth). No fallback to the bank;
+- known and not reachable: it stays, and the drawer says why. No fallback either: a rule that
+  names a character never sends elsewhere;
+- no bank and no character: it stays. So a new category with no bank offers nothing until a
+  character is picked, and Add a category is the "suggested rules" of the issue: no second list.
+
+Two rules naming the same character (same name and GUID, as resolved) are one destination, with the
+bank too when it is that character. A rule held back never shares a mail with one that isn't, and a
+row pressed or a batch prepared is dropped when the name's GUID changes. A name the list gives to two
+GUIDs (a deleted character's record lasts until it expires) is held back for both (Codex on #102).
+
+`Bank.Plans()`: from one `Bank.Scan`, a list of `{ dest = { key, name, guid, class }, attach,
+splits, units, left, kinds }`, sorted by name; `kinds` is the units per rule, for the label. One that
+can't receive mail has `why` instead of a use.
+Keep and stack choice stay per item (`share`), and an item has one rule, so destinations never
+compete for a stack. The empty slots for splits are counted for each destination alone: only one
+is prepared at a time, and the next click plans again. (It replaces `Bank.Plan` and
+`Bank.Available`.)
+`Bank.For` stays for the page and the title.
+
+### Step 1: the Send tab
+
+- **The title bar button opens and closes the drawer**, always: one meaning, and a place to say
+  why nothing can go. Bank-only players get one more click per visit (the drawer stays open
+  between two mails).
+- **The drawer**: our glass panel beside the mail window, a child of `SendMailFrame`, where the
+  address book's panel opens: opening one closes the other. One row per destination with something
+  to move, or that can't receive it (disabled, with why): the name in its class colour, and "34 Herb, 12 Cloth" (the category's or item's name,
+  cut with "..." and whole in the tooltip). A fixed pool of 8 rows and a wheel offset. Empty:
+  "Nothing to send in your bags". Below: why the rows are off when they are (the draft isn't
+  empty, combat, a run, a send under way), once.
+- **A row click** is today's button click for that destination: Fill, or Prepare first when a keep
+  needs a split. The row under the press is the one acted on (a refresh between press and release
+  can move the rows), and the plan is read again at the click.
+- **`prepared` gains its destination's key and name.** A ready batch is offered on its own row
+  only. Fill after Prepare also checks that each item's rule still goes to that destination, else
+  it forgets the batch. While the splits are still *preparing*, every row is off (the reserved slots look
+  empty until the server answers, session 7b). Once ready, a click on another row forgets the
+  batch (the split stacks stay in the bags).
+- **Sent stacks don't count.** `MAIL_SEND_SUCCESS` comes about 0.26 s before the bags lose the sent
+  stacks (session 7), which are no longer locked then: a fresh plan would count them as the keep and
+  offer the units that should stay. So at the `SendMail` post-hook (the draft is still filled) we
+  remember each locked stack that matches an attachment (bag, slot, item, count), and at the success
+  they become *departing*. No answer says whose it is, so a send is remembered for 5 minutes, and a
+  success with more than one remembered leaves out all their stacks, for 10 s only (the same when
+  which stack was attached can't be told). How long the rows wait is apart: every send's answer, or
+  60 s. An unanswered send may still answer late, so the next answer counts as its own and a newer
+  send keeps waiting. `MAIL_FAILED` with an itemID is a take's, and `SECURE_TRANSFER_CANCEL` says
+  nothing (session 6); a refused name (error 457) ends its send at once:
+  while its slot still shows that item and count, a departing stack is left out of the movable
+  stacks, of the totals, and of the check after Prepare. Its entry goes when the slot shows anything
+  else (looked at on each bag update, the drawer open or not). No timeout when it is sure, and a close of the
+  mailbox keeps it; at worst an identical stack put in that slot unseen waits for a `/reload`. The
+  released bank button has this hole today; step 1 fixes it for both.
+- It stays open after a fill and a send, and recounts on `MAIL_SEND_SUCCESS`. It closes with the
+  Send tab, its x and its button (Escape closes the mail window, and it with it). Refreshed only while visible.
+- **The chat line at the mailbox**: "46 items ready for Brom (Send tab)", or "for 3 characters".
+
+### Step 1: the Bank page
+
+Each rule's row gets a button, "Brom" or "The bank", with a menu of the same candidates as
+the bank's (this character included, so the alchemist can be set while playing them), and "The
+bank". The menu keeps the rule and the group it was opened for: a scroll under it can't change
+another rule, and a rule removed meanwhile is left alone. The page edits the current group's character only. Title: "What goes where (what is above
+each keep)".
+
+### Step 2: finer rules (its own PR)
+
+- **Lockboxes:** a category `{ kind = "lockbox" }` over a fixed list of item IDs. In the client's
+  tables (build 71619) they are class 15.0 like plain junk, so the class can't tell them; the lock
+  isn't in the item API. IDs from ItemSparse's `LockID`, a curated list, unbound loot boxes that take lockpicking (Practice Lock,
+  6712, is left out):
+  4632-4634, 4636-4638, 5758-5760, 6354, 6355, 13875, 13918, 16882-16885.
+- **Green gear:** `{ kind = "green" }`: class 2 or 4, quality 2 (`ContainerItemInfo.quality`, no
+  cache), unbound. An unreadable quality: the item waits. Equipped and bound gear never
+  qualifies. An item rule's keep protects a count of that item ID, not one particular piece (two
+  suffixes share an ID); the plan promises no more, and the player checks the draft.
+- **A minimum item level in a category:** a second, optional rule per category,
+  `{ kind = "level", ofClass = 7, ofSub = 9, min = 45, keep, to }`. Its own shape on purpose: the
+  step 1 loader drops it whole, where `min` on a category rule would be lost and the rule would
+  widen to every herb. Item levels follow the herbs' tiers in ItemSparse (Silverleaf 5,
+  Kingsblood 24, Sungrass 46, Dreamfoil 54, Black Lotus 60). Read with `C_Item.GetItemInfo`; not
+  cached yet: the item waits (asked for once), and never falls to the plain category.
+- **One order:** the item's own rule, then lockbox / green, then the category with `min` when the
+  item reaches it, then the category. First match wins, and ends
+  the search even when its character can't receive. One function decides, for the scan and for the
+  check after Prepare alike; it takes the bag slot's facts (quality), not only the item ID.
+
+### Tests
+
+Step 1: the loader (`to` entries dropped alone, older data unchanged); destinations (own character,
+unreachable, no bank, two rules to one character, GUID and name); one scan and one character read
+for all plans; keeps per item across destinations; the drawer's rows, press against release,
+Prepare on one row then another, a rule changed between Prepare and Fill; a second click between the send's success and the
+bag update (the keep holds, also after a close and reopen); a name taken by another GUID; the page's menu across a scroll; the two
+panels; the chat line; the page's menu. Mutation-test each.
+
+### In game
+
+1. Two rules with two characters: the drawer's rows, a fill from each, and a send.
+2. A keep that needs a split, prepared on one row, then a click on the other.
+3. On the alchemist: the herbs aren't offered.
+4. A screenshot of the drawer and of the Bank page's rows.
+
 ## S2: the subject (#59; owner, 2026-11-18; Codex gpt-6-astra, high, 1 round, no blocker; built)
 
 **Why.** Client 1.60.1.70959 (2026-11-17) changed `SendMailFrame_Update`

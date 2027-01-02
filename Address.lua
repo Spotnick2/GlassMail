@@ -104,6 +104,7 @@ local function classColor(token)
     if type(c) ~= "table" or type(c.r) ~= "number" then return nil end
     return c.r, c.g, c.b
 end
+Address.ClassColor = classColor
 
 local function friends()
     local out = {}
@@ -407,6 +408,7 @@ local function build(button)
 end
 
 local function open(button)
+    GM.BankUI.Close()   -- the drawer opens in the same place (Bank.lua)
     if not panel then build(button) end
     if IsInGuild() and C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
     sections = Address.Sections()

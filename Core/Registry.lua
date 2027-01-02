@@ -188,9 +188,10 @@ function Registry.RulesetOf(realm)
 end
 
 -- True when mail from the current character can reach c: same faction, same
--- ruleset (any of its realms), not the current character.
-function Registry.Reachable(c)
-    local me = Registry.Current()
+-- ruleset (any of its realms), not the current character (`me`, when the
+-- caller has already read it).
+function Registry.Reachable(c, me)
+    me = me or Registry.Current()
     local ruleset = Registry.RulesetOf(me)
     return not c.current and me.faction ~= nil and c.faction == me.faction and ruleset ~= "Unknown"
         and Registry.RulesetOf(c) == ruleset

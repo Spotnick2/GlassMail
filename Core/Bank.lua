@@ -1,11 +1,14 @@
 -- Core/Bank.lua: N1, the bank character (docs/PLAN.md, "N1: the bank
--- character"). No frames: the saved banks and rules, the groups, and what one
--- mail to the bank should carry, read fresh from the bags every time.
+-- character"), and a character per rule (#98, "N1b"). No frames: the saved
+-- banks and rules, the groups, and what one mail to each character should
+-- carry, read fresh from the bags every time.
 --
 -- Saved in GlassMailDB.bank, checked here on load (a small loader of its own,
 -- not Store's): { banks = { [group] = { name, guid? } }, rules = { ... } }.
 -- A group is "faction:ruleset"; a rule is { item = id, keep = n } or
--- { class = c, sub = s?, keep = n }. Not expired: the owner sets them.
+-- { class = c, sub = s?, keep = n }, with an optional to = { [group] = { name,
+-- guid? } }: the character it goes to, instead of the group's bank. Not
+-- expired: the owner sets them.
 
 GlassMail = GlassMail or {}
 local GM = GlassMail
@@ -28,10 +31,16 @@ Bank.WHY_NONE = "No bank set for this character's faction and ruleset: choose on
 Bank.WHY_GROUP = "This character's faction or ruleset isn't known yet."
 Bank.WHY_SELF = "This character is the bank."
 Bank.WHY_REACH = "The bank can't receive mail from this character (another faction or ruleset)."
+Bank.WHY_NO_MAIL = "can't receive mail from this character (another faction or ruleset)."
+Bank.WHY_TAKEN = "is another character's name now: choose again on the Bank page (/gmail bank)."
+Bank.WHY_TWICE = "is recorded for two characters, so Glass Mail can't tell which one it is now."
+Bank.WHY_HOMELESS = "Some items have no character and no bank: choose one on the Bank page (/gmail bank)."
 
 local data          -- the checked GlassMailDB.bank
 local watchers = {}
 local refused = {}  -- itemID -> true: a drop the client refused this session
+local attempts = {} -- the SendMails a success may be for: { at, stacks = { { bag, slot, itemID, count, maybe } } }
+local departing = {}   -- "bag:slot" -> a sent stack { .., untilT? }, until its slot changes
 
 local function maxAttach() return rawget(_G, "ATTACHMENTS_MAX_SEND") or 12 end
 Bank.MaxAttach = maxAttach
@@ -54,19 +63,6 @@ function Bank.Category(class, sub)
     end
 end
 
-local function cleanRule(r)
-    if type(r) ~= "table" or not keepOk(rawget(r, "keep")) then return nil end
-    local item, class, sub = rawget(r, "item"), rawget(r, "class"), rawget(r, "sub")
-    if item ~= nil then
-        if class ~= nil or sub ~= nil or not posInt(item) then return nil end
-        return { item = item, keep = r.keep }
-    end
-    if not (type(class) == "number" and Bank.Category(class, sub)) then return nil end
-    return { class = class, sub = sub, keep = r.keep }
-end
-
-local function ruleKey(r) return r.item and ("i" .. r.item) or ("c" .. r.class .. "." .. tostring(r.sub)) end
-
 local function cleanBank(group, b)
     if type(group) ~= "string" or not group:match("^[^:]+:[^:]+$") or type(b) ~= "table" then return nil end
     local name, guid = rawget(b, "name"), rawget(b, "guid")
@@ -74,6 +70,27 @@ local function cleanBank(group, b)
     if guid ~= nil and (API.IsSecret(guid) or type(guid) ~= "string") then guid = nil end
     return { name = name, guid = guid }
 end
+
+-- A rule's characters, each judged alone; nil when none is sound.
+local function cleanTo(to)
+    if type(to) ~= "table" then return nil end
+    local out = {}
+    for group, b in pairs(to) do out[group] = cleanBank(group, b) end
+    return next(out) and out or nil
+end
+
+local function cleanRule(r)
+    if type(r) ~= "table" or not keepOk(rawget(r, "keep")) then return nil end
+    local item, class, sub = rawget(r, "item"), rawget(r, "class"), rawget(r, "sub")
+    if item ~= nil then
+        if class ~= nil or sub ~= nil or not posInt(item) then return nil end
+        return { item = item, keep = r.keep, to = cleanTo(rawget(r, "to")) }
+    end
+    if not (type(class) == "number" and Bank.Category(class, sub)) then return nil end
+    return { class = class, sub = sub, keep = r.keep, to = cleanTo(rawget(r, "to")) }
+end
+
+local function ruleKey(r) return r.item and ("i" .. r.item) or ("c" .. r.class .. "." .. tostring(r.sub)) end
 
 -- Read GlassMailDB.bank, keep what is sound (each entry on its own), write
 -- the clean copy back.
@@ -151,30 +168,75 @@ function Bank.Clear(group)
     return true
 end
 
--- The bank as it is now: its GUID looked up in Registry.Characters()
--- (AltStable's list included), else the saved name. { name, guid, char? }.
-function Bank.Resolve(b)
-    if not b then return nil end
-    if b.guid then
-        for _, c in ipairs(Registry.Characters()) do
-            if c.guid == b.guid then return { name = c.name, guid = c.guid, char = c } end
+-- The characters, read once for a whole pass (#82: a read is costly).
+local function people()
+    local who = { me = Registry.Current(), list = Registry.Characters(), byGuid = {}, byName = {}, twice = {} }
+    for _, c in ipairs(who.list) do
+        who.byGuid[c.guid] = c
+        local key = Names.Key(c.name)
+        if key then
+            local other = who.byName[key]
+            if other and other.guid ~= c.guid then who.twice[key] = true end
+            who.byName[key] = c
         end
     end
-    return { name = b.name, guid = b.guid }
+    return who
+end
+Bank.People = people
+
+-- A saved { name, guid? } as it is now: its GUID looked up in
+-- Registry.Characters() (AltStable's list included), or the name when it has
+-- none, else the saved name. { name, guid, char?, taken? }; taken: why the
+-- name may be someone else's: the list gives it to another GUID, or to two (a
+-- deleted character's record stays until it expires, and its name can be used
+-- again).
+function Bank.Resolve(b, who)
+    if not b then return nil end
+    who = who or people()
+    local named = who.byName[Names.Key(b.name) or ""]
+    local c
+    if b.guid then c = who.byGuid[b.guid] else c = named end
+    if c then
+        return { name = c.name, guid = c.guid, char = c, taken = who.twice[Names.Key(c.name) or ""] and Bank.WHY_TWICE }
+    end
+    return { name = b.name, guid = b.guid, taken = named and Bank.WHY_TAKEN or nil }
+end
+
+local function isMe(r, me)
+    return (r.guid and r.guid == me.guid) or (Names.Key(r.name) and Names.Key(r.name) == Names.Key(me.name)) or false
 end
 
 -- The current character's bank { name, guid, char? }, or nil and why.
-function Bank.For()
-    local group = Bank.CurrentGroup()
+function Bank.For(who)
+    who = who or people()
+    local group = Bank.Group(who.me)
     if not group then return nil, Bank.WHY_GROUP end
-    local r = Bank.Resolve(Bank.Get(group))
+    local r = Bank.Resolve(Bank.Get(group), who)
     if not r then return nil, Bank.WHY_NONE end
-    local me = Registry.Current()
-    if (r.guid and r.guid == me.guid) or (Names.Key(r.name) and Names.Key(r.name) == Names.Key(me.name)) then
-        return nil, Bank.WHY_SELF
-    end
-    if r.char and not Registry.Reachable(r.char) then return nil, Bank.WHY_REACH end
+    if isMe(r, who.me) then return nil, Bank.WHY_SELF end
+    if r.taken then return nil, r.name .. " " .. r.taken end
+    if r.char and not Registry.Reachable(r.char, who.me) then return nil, Bank.WHY_REACH end
     return r
+end
+
+-- Where a rule's items go from the current character: its own character, else
+-- the bank. { key, name, guid, class, me? } (key: the mail address and the
+-- GUID, so two rules naming one character make one mail, a rule held back never
+-- shares a mail with one that isn't, and a row or batch kept by its key is
+-- dropped once the name is another character's; me: this character, they stay),
+-- and why it can't receive them; or nil and why there is none. A rule that
+-- names a character never falls back to the bank.
+local function destination(rule, who)
+    local group = Bank.Group(who.me)
+    if not group then return nil, Bank.WHY_GROUP end
+    local r = Bank.Resolve(rule.to and rule.to[group] or Bank.Get(group), who)
+    if not r then return nil, Bank.WHY_HOMELESS end
+    local dest = { key = (Names.Key(r.name) or r.name) .. "|" .. (r.guid or ""), name = r.name, guid = r.guid, class = r.char and r.char.class,
+        me = isMe(r, who.me) or nil }
+    if dest.me then return dest end
+    if r.taken then return dest, r.name .. " " .. r.taken end
+    if r.char and not Registry.Reachable(r.char, who.me) then return dest, r.name .. " " .. Bank.WHY_NO_MAIL end
+    return dest
 end
 
 --------------------------------------------------------------------------------
@@ -217,6 +279,21 @@ function Bank.SetKeep(rule, keep)
     return true
 end
 
+-- The character this rule's items go to in a group; no name: the bank again.
+-- Only a rule still in the list, the same one: one removed since is left alone.
+function Bank.SetTo(rule, group, name, guid)
+    local listed = false
+    for _, r in ipairs(Bank.Rules()) do if r == rule then listed = true end end
+    if not listed then return false end
+    local entry = cleanBank(group, { name = name, guid = guid })
+    if name ~= nil and not entry then return false end
+    local to = rule.to or {}
+    to[group] = entry
+    rule.to = next(to) and to or nil
+    changed()
+    return true
+end
+
 function Bank.Remove(rule)
     if not rule then return false end
     local r, i = find(ruleKey(rule))
@@ -244,9 +321,109 @@ function Bank.Refuse(itemID) if itemID then refused[itemID] = true; changed() en
 -- The bags and the plan
 --------------------------------------------------------------------------------
 
+-- The bags lag a send: MAIL_SEND_SUCCESS comes about 0.26 s before they lose
+-- the sent stacks, unlocked by then (session 7). Counted as what is kept, they
+-- would let the units that should stay go too. So the stacks locked at the
+-- SendMail (the draft is still filled then) are left out from its success on,
+-- while their slots still show the same item and count. No time limit when
+-- it's sure, and a mailbox close keeps them.
+--
+-- Blizzard can enable Send again before the first answer, and no answer says
+-- whose it is; one took 99 s, and a refused name answers nothing (session 6).
+-- So each SendMail is an attempt, remembered for ATTEMPT_S whatever happens, and a stack whose own send
+-- can't be told apart is left out for a few seconds only (MAYBE_S, far past
+-- the lag): long enough to protect the keep, and nothing unsent stays hidden.
+Bank.MAYBE_S = 10
+Bank.ATTEMPT_S = 300
+
+local function attached()
+    local need = {}
+    for i = 1, maxAttach() do
+        local _, id, _, n = GetSendMailItem(i)
+        if API.IsSecret(id) or API.IsSecret(n) then return nil end
+        if id ~= nil then
+            local key = id .. "x" .. (n or 1)
+            need[key] = (need[key] or 0) + 1
+        end
+    end
+    return need
+end
+
+-- At the SendMail: the locked stacks that match the draft's attachments, by
+-- item and count (something else may be locked too). More of them than
+-- attached, or a draft that can't be read: each is only `maybe` the one.
+function Bank.Sending()
+    local need, found, now = attached(), {}, GetTime()
+    local stacks = {}
+    for bag = FIRST_BAG, LAST_BAG do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if type(info) == "table" and plain(info.isLocked) == true then
+                local id, n = plain(info.itemID), plain(info.stackCount)
+                local key = tostring(id) .. "x" .. tostring(n)
+                if not need or need[key] then
+                    found[key] = (found[key] or 0) + 1
+                    stacks[#stacks + 1] = { bag = bag, slot = slot, itemID = id, count = n, key = key }
+                end
+            end
+        end
+    end
+    for _, s in ipairs(stacks) do s.maybe = not need or found[s.key] > need[s.key] end
+    for i = #attempts, 1, -1 do
+        if now - attempts[i].at > Bank.ATTEMPT_S then table.remove(attempts, i) end
+    end
+    attempts[#attempts + 1] = { at = now, stacks = stacks }
+end
+
+-- The client refused the SendMail of this very frame: it never left.
+function Bank.Refused()
+    local last = attempts[#attempts]
+    if last and last.at == GetTime() then attempts[#attempts] = nil end
+end
+
+-- A send succeeded. Only one attempt remembered: it's that one, and its stacks
+-- are leaving. Else it may be any of them, a failed or an old one too: every
+-- attempt's stacks, for a few seconds, and all stay remembered, since the
+-- others may still succeed.
+function Bank.Sent()
+    local only = #attempts == 1
+    local untilT = GetTime() + Bank.MAYBE_S
+    for _, a in ipairs(attempts) do
+        for _, s in ipairs(a.stacks) do
+            local key = s.bag .. ":" .. s.slot
+            local sure = only and not s.maybe
+            if sure or not departing[key] or departing[key].untilT then
+                departing[key] = { bag = s.bag, slot = s.slot, itemID = s.itemID, count = s.count,
+                    untilT = not sure and untilT or nil }
+            end
+        end
+    end
+    if only then attempts = {} end
+end
+
+local function leaving(bag, slot, info)
+    local key = bag .. ":" .. slot
+    local s = departing[key]
+    if not s then return false end
+    if type(info) == "table" and plain(info.itemID) == s.itemID and plain(info.stackCount) == s.count
+        and not (s.untilT and GetTime() >= s.untilT) then
+        return true
+    end
+    departing[key] = nil
+    return false
+end
+
+-- On each bag update: forget the slots that changed.
+function Bank.SettleSent()
+    for _, s in pairs(departing) do
+        leaving(s.bag, s.slot, C_Container.GetContainerItemInfo(s.bag, s.slot))
+    end
+end
+
 -- Every item with a rule in bags 0-4: { [itemID] = { rule, total, stacks =
 -- { bag, slot, itemID, count } (movable: unbound, unlocked, not refused),
--- unreadable } }, and the empty general slots { bag, slot }.
+-- unreadable } }, and the empty general slots { bag, slot }. Sent stacks the
+-- bags still show are in neither.
 function Bank.Scan()
     local items, empty = {}, {}
     for bag = FIRST_BAG, LAST_BAG do
@@ -254,7 +431,9 @@ function Bank.Scan()
         local _, family = C_Container.GetContainerNumFreeSlots(bag)
         for slot = 1, n do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info == nil then
+            if leaving(bag, slot, info) then
+                -- sent, on its way out
+            elseif info == nil then
                 if family == 0 then empty[#empty + 1] = { bag = bag, slot = slot } end
             elseif type(info) == "table" then
                 local id = plain(info.itemID)
@@ -318,54 +497,97 @@ local function share(e)
     return out
 end
 
--- What one mail should carry, from the bags as they are now:
--- { attach = { { bag, slot, itemID, count } }, splits = { { source = { bag,
--- slot, itemID, before, after }, dest = { bag, slot }, n } }, units, left }.
--- `attach` and the splits' new stacks together fit one mail; a split needs an
--- empty general slot of its own. `left`: units movable after this batch.
--- limit = nil: one mail; math.huge: everything (Bank.Available).
-function Bank.Plan(limit)
-    limit = limit or maxAttach()
-    local items, empty = Bank.Scan()
-    local plan = { attach = {}, splits = {}, units = 0, left = 0 }
-    local used, freeIndex = 0, 1
-    for _, id in ipairs(ids(items)) do
-        local sh = share(items[id])
-        for _, s in ipairs(sh.whole) do
-            if used < limit then
-                plan.attach[#plan.attach + 1] = s
-                plan.units, used = plan.units + s.count, used + 1
-            else
-                plan.left = plan.left + s.count
-            end
+-- One item's share added to its destination's plan: whole stacks, then the
+-- split, while the mail has room; a split needs an empty general slot.
+local function add(plan, id, e, sh, empty, limit)
+    local units = 0
+    for _, s in ipairs(sh.whole) do
+        if plan.used < limit then
+            plan.attach[#plan.attach + 1] = s
+            plan.units, plan.used = plan.units + s.count, plan.used + 1
+        else
+            plan.left = plan.left + s.count
         end
-        if sh.split then
-            local dest = empty[freeIndex]
-            if dest and used < limit then
-                freeIndex = freeIndex + 1
-                local s = sh.split.stack
-                plan.splits[#plan.splits + 1] = {
-                    source = { bag = s.bag, slot = s.slot, itemID = id, before = s.count, after = s.count - sh.split.n },
-                    dest = dest, n = sh.split.n,
-                }
-                plan.units, used = plan.units + sh.split.n, used + 1
-            elseif dest then
-                plan.left = plan.left + sh.split.n
+        units = units + s.count
+    end
+    local dest = sh.split and empty[#plan.splits + 1]
+    if dest then
+        if plan.used < limit then
+            local s = sh.split.stack
+            plan.splits[#plan.splits + 1] = {
+                source = { bag = s.bag, slot = s.slot, itemID = id, before = s.count, after = s.count - sh.split.n },
+                dest = dest, n = sh.split.n,
+            }
+            plan.units, plan.used = plan.units + sh.split.n, plan.used + 1
+        else
+            plan.left = plan.left + sh.split.n
+        end
+        units = units + sh.split.n
+    end
+    if units == 0 then return end
+    for _, k in ipairs(plan.kinds) do
+        if k.rule == e.rule then k.units = k.units + units; return end
+    end
+    plan.kinds[#plan.kinds + 1] = { rule = e.rule, units = units }
+end
+
+-- One mail for each character with something to receive, from the bags as they
+-- are now, by name: { dest = { key, name, guid, class }, attach = { { bag,
+-- slot, itemID, count } }, splits = { { source = { bag, slot, itemID, before,
+-- after }, dest = { bag, slot }, n } }, units, left, kinds = { { rule, units } } },
+-- or { dest, why, kinds } for one that can't receive mail from this character.
+-- `attach` and the splits' new stacks together fit one mail. `left`: units
+-- movable after this batch; `kinds`: units in all, by rule. An item has one rule, so
+-- two mails never want the same stack; they may want the same empty slot, and
+-- only one is prepared at a time.
+-- Second return: nil, or why some items go nowhere (no character, no bank).
+function Bank.Plans()
+    local items, empty = Bank.Scan()
+    local who, limit = people(), maxAttach()
+    local plans, byKey, homeless = {}, {}, nil
+    for _, id in ipairs(ids(items)) do
+        local e = items[id]
+        local sh = share(e)
+        if #sh.whole > 0 or sh.split then
+            local dest, why = destination(e.rule, who)
+            if not dest then
+                homeless = homeless or why
+            elseif not dest.me then
+                local plan = byKey[dest.key]
+                if not plan then
+                    plan = { dest = dest, why = why, attach = {}, splits = {}, units = 0, left = 0, used = 0, kinds = {} }
+                    byKey[dest.key] = plan
+                end
+                add(plan, id, e, sh, empty, limit)
+                if not plan.listed and #plan.kinds > 0 then
+                    plan.listed = true
+                    plans[#plans + 1] = plan
+                end
             end
         end
     end
-    return plan
+    table.sort(plans, function(a, b)
+        if a.dest.name ~= b.dest.name then return a.dest.name < b.dest.name end
+        return a.dest.key < b.dest.key
+    end)
+    return plans, homeless
 end
 
--- Units the plan can move in all, and the mails that takes.
-function Bank.Available()
-    local p = Bank.Plan(math.huge)
-    local n = #p.attach + #p.splits
-    return p.units, n > 0 and math.ceil(n / maxAttach()) or 0
+-- Where each of these items goes now: { [itemID] = a destination's key }, none
+-- for an item that stays.
+function Bank.Destinations(itemIDs)
+    local who, out = people(), {}
+    for _, id in ipairs(itemIDs) do
+        local rule = Bank.Rule(id)
+        local dest, why = nil, nil
+        if rule then dest, why = destination(rule, who) end
+        if dest and not why and not dest.me then out[id] = dest.key end
+    end
+    return out
 end
 
 -- Units of each itemID in bags 0-4, bound and locked ones included (for
--- the keep check after Prepare). nil for an item whose count can't be read.
+-- the keep check after Prepare), not the sent ones. nil for an item whose count can't be read.
 function Bank.Totals(itemIDs)
     local want, out = {}, {}
     for _, id in ipairs(itemIDs) do want[id], out[id] = true, 0 end
@@ -373,7 +595,7 @@ function Bank.Totals(itemIDs)
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local id = type(info) == "table" and plain(info.itemID)
-            if id and want[id] and out[id] then
+            if id and want[id] and out[id] and not leaving(bag, slot, info) then
                 local n = plain(info.stackCount)
                 out[id] = type(n) == "number" and out[id] + n or nil
             end
@@ -383,4 +605,4 @@ function Bank.Totals(itemIDs)
 end
 
 GM._test = GM._test or {}
-GM._test.bank = { data = function() return data end, refused = refused, share = share }
+GM._test.bank = { data = function() return data end, refused = refused, share = share, departing = departing }

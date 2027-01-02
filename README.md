@@ -60,9 +60,10 @@ a subject you type.
 **A bank character.** Name one of your characters as the bank for each faction and ruleset, and
 say what goes there on the Bank page of the Glass Mail window (`/gmail bank`): drop an item on it,
 or add a category such as Cloth, Herb or Metal & Stone, each with how many to keep. At the mailbox,
-a chat line says what is ready; on the Send tab, the bank button on the title bar fills an empty
-mail with up to 12 stacks and the bank's name. You check it and press Send, then click again for
-the next mail. To keep exactly that many, it first splits the stacks it needs (one click,
+a chat line says what is ready; on the Send tab, the bank button on the title bar lists who can
+receive what: click a name to fill an empty mail with up to 12 stacks. You check it and press Send,
+then click again for the next mail. **Each rule can go to a character of its own** instead of the
+bank: herbs to your alchemist, cloth to your tailor. To keep exactly that many, it first splits the stacks it needs (one click,
 "Prepare"). Soulbound items stay, and Glass Mail never sends anything itself.
 
 **Make yourself at home.** Choose clear glass, smoked glass or Blizzard's original look, or let
@@ -108,8 +109,8 @@ browse your records, or `/gmail help` for every command.
 | `/gmail guides on` / `off` | Under glass, the inbox's empty slots, row lines and "No mail" (on by default) |
 | `/gmail autofill on` / `off` | Start the To box with the last name this character mailed (on by default) |
 | `/gmail subject on` / `off` | Fill an empty subject with the gold sent (on by default) |
-| `/gmail bank` | The bank character and what goes to it |
-| `/gmail banknotice on` / `off` | A chat line at the mailbox when items are ready for the bank (on by default) |
+| `/gmail bank` | The bank character, what goes to it, and what goes to your other characters |
+| `/gmail banknotice on` / `off` | A chat line at the mailbox when items are ready for your characters (on by default) |
 | `/gmail alert on` / `off` | A chat line when new mail comes (on by default) |
 | `/gmail tradeblock on` / `off` | Block trades while the mailbox is open (on by default) |
 | `/gmail tradeblock` | Who is blocking trades right now |

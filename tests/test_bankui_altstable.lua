@@ -45,21 +45,25 @@ WoW.fire("MAIL_SHOW")
 MailFrameTab_OnClick(nil, 2)
 WoW.advance(0)
 local button = UI.button
-check(button:IsVisible() and not button:IsEnabled(), "the bank's ruleset unknown: the button is off")
-eq(select(2, UI.State()), Bank.WHY_REACH, "  (not reachable)")
+button._scripts.OnClick(button, "LeftButton")
+local panel, ui = GM._test.bankui.drawer()
+local function on() return ui.rows[1]:IsShown() and ui.rows[1]:IsEnabled() end
+check(panel:IsVisible() and ui.rows[1]:IsShown() and not on(), "the bank's ruleset unknown: its row is off")
+eq(select(2, UI.State()), "Cowruzo Banks " .. Bank.WHY_NO_MAIL, "  (not reachable)")
 
 -- A sync fills it in, the draft untouched: the recheck alone wouldn't read.
 bankRuleset = "Normal"
-for _ = 1, 4 do button._scripts.OnUpdate(button, 0.5) end
-check(not button:IsEnabled(), "(an unchanged draft: the recheck reads nothing)")
+for _ = 1, 4 do panel._scripts.OnUpdate(panel, 0.5) end
+check(not on(), "(an unchanged draft: the recheck reads nothing)")
 changed("CharactersChanged")
-check(button:IsEnabled(), "AltStable's CharactersChanged: the button reads the bank again, on")
+check(on(), "AltStable's CharactersChanged: the drawer reads the bank again, on")
 
 -- Away from the Send tab, a change reads nothing.
 WoW.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17)
 MailFrame:Hide()
-local reads, bankFor = 0, Bank.For
+local reads, bankFor, plans = 0, Bank.For, Bank.Plans
 Bank.For = function(...) reads = reads + 1; return bankFor(...) end
+Bank.Plans = function(...) reads = reads + 1; return plans(...) end
 changed("CharactersChanged")
 changed("ProvenanceChanged")
 eq(reads, 0, "the mailbox closed: AltStable's changes read nothing")
@@ -87,13 +91,14 @@ WoW.fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 17)
 WoW.fire("MAIL_SHOW")
 MailFrameTab_OnClick(nil, 2)
 WoW.advance(0)
-check(button:IsVisible() and button:IsEnabled(), "AltStable without the bank's ruleset, our record with it: on")
+button._scripts.OnClick(button, "LeftButton")
+check(panel:IsVisible() and on(), "AltStable without the bank's ruleset, our record with it: on")
 local expiry = GM.db.expiryDays
 GM.db.expiryDays = 1
 Store.Prune()
 GM.db.expiryDays = expiry
 eq(Store.Chars()[BANK_GUID], nil, "(the expiry pruned our record)")
-check(not button:IsEnabled(), "  pruned while the Send tab shows: off at once")
+check(not on(), "  pruned while the Send tab shows: off at once")
 WoW.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17)
 MailFrame:Hide()
 
