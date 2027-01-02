@@ -94,15 +94,41 @@ Bank.SetTo(herbRule, G, "Old Name", "P-BROM")
 eq(summary(), "Brom Smith:9 Vault Keeper:5", "renamed since: found by GUID, under the current name")
 Bank.SetTo(herbRule, G, "Long Gone", "P-GONE")
 eq(summary(), "Brom Smith:5 Long Gone:4 Vault Keeper:5", "a character no list knows: the saved name")
-Bank.SetTo(clothRule, G, "Long Gone")
-eq(summary(), "Brom Smith:5 Long Gone:9", "  saved with and without a GUID: one mail")
-Bank.SetTo(clothRule, G)
 Bank.SetTo(herbRule, G, "Tilly Needle", "P-GONE")
 eq(summary(), "Brom Smith:5 Tilly Needle:! Vault Keeper:5", "its name is another character's now: the herbs stay")
 Bank.Set(G, "Tilly Needle", "P-GONE")
 eq(Bank.For(), nil, "  the same for the bank")
 check(select(2, Bank.For()):find("another character's name", 1, true) ~= nil, "  why")
 Bank.Set(G, "Vault Keeper", "P-VAULT")
+-- A rule held back never shares a mail with one to the name's owner now,
+-- whichever comes first.
+Bank.SetTo(herbRule, G, "Brom Smith", "P-BROM")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-GONE")
+eq(summary(), "Brom Smith:4 Brom Smith:! Vault Keeper:5", "the same name, held back and not: two rows")
+eq(#Bank.Plans()[1].attach, 1, "  the herbs alone in the mail")
+eq(Bank.Destinations({ ORE })[ORE], nil, "  the ore goes nowhere")
+Bank.SetTo(herbRule, G, "Brom Smith", "P-GONE")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+eq(summary(), "Brom Smith:5 Brom Smith:! Vault Keeper:5", "  the other way round")
+Bank.SetTo(herbRule, G)
+-- A deleted character's record and its name's new owner, both still listed.
+char("P-OLDBROM", "Brom Smith")
+local function held(what)
+    eq(summary(), "Brom Smith:! Vault Keeper:9", what)
+    check(Bank.Plans()[1].why:find("two characters", 1, true) ~= nil, "  why")
+end
+Bank.SetTo(oreRule, G, "Brom Smith", "P-OLDBROM")
+held("one name for two listed characters: held back, by the old GUID")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+held("  by the other")
+Bank.SetTo(oreRule, G, "Brom Smith")
+held("  by the name alone")
+Bank.Set(G, "Brom Smith", "P-OLDBROM")
+eq(Bank.For(), nil, "  the bank too")
+Bank.Set(G, "Vault Keeper", "P-VAULT")
+Store.Chars()["P-OLDBROM"] = nil
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+eq(summary(), "Brom Smith:5 Vault Keeper:9", "  the old record gone: sent again")
 Bank.SetTo(herbRule, G)
 
 -- One read of the characters and of the bags for every plan (#82).
@@ -201,6 +227,19 @@ press(b)
 Bank.SetTo(oreRule, G)
 release(b)
 eq(attached(), "", "the character pressed has nothing any more: nothing happens")
+-- A rule that only has a name follows it: another GUID is another character.
+local function swapOwner(new)
+    Store.Chars()["P-BROM"], Store.Chars()["P-NEW"] = nil, nil
+    char(new, "Brom Smith")
+end
+Bank.SetTo(oreRule, G, "Brom Smith")
+b = row("Brom Smith")
+press(b)
+swapOwner("P-NEW")
+UI.Refresh()
+release(b)
+eq(attached(), "", "the name changed owner under the press: nothing happens")
+swapOwner("P-BROM")
 Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
 
 -- Prepare is for one character.
@@ -230,8 +269,18 @@ newChat()
 click("Brom Smith")
 eq(attached(), "", "the rule's character changed since Prepare: nothing attached")
 check(said("changed since Prepare"), "  said why")
-Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
+Bank.SetTo(oreRule, G, "Brom Smith")
 Bank.SetTo(herbRule, G)
+prepareOre()
+swapOwner("P-NEW")
+UI.Refresh()
+check(not select(3, UI.State()).batch, "the name changed owner since Prepare: the batch isn't its row's")
+click("Brom Smith")
+eq(T.prepared().dest.guid, "P-NEW", "  a click there plans anew")
+WoW.serveSplits()
+clearDraft()
+swapOwner("P-BROM")
+Bank.SetTo(oreRule, G, "Brom Smith", "P-BROM")
 prepareOre()
 click("Brom Smith")
 eq(attached(), "2770x3", "  unchanged: exactly the prepared stack")
@@ -271,6 +320,95 @@ if not panel:IsShown() then UI.button._scripts.OnClick(UI.button, "LeftButton") 
 UI.Refresh(); click("Brom Smith")
 SendMail("Brom Smith", "", ""); clearDraft(); WoW.fire("MAIL_FAILED")
 eq(summary(), "Brom Smith:5", "a failed send: everything still counts")
+
+-- Which stacks left, and which send an answer is for.
+local departing = GM._test.bank.departing
+local function slots()
+    local out = {}
+    for _, s in pairs(departing) do out[#out + 1] = s.slot .. (s.untilT and "?" or "") end
+    table.sort(out)
+    return table.concat(out, " ")
+end
+local function fresh(items)
+    WoW.advance(120); UI.Refresh()
+    WoW.fire("MAIL_SEND_SUCCESS")        -- nothing waits any more
+    bags({}); WoW.fire("BAG_UPDATE_DELAYED")
+    clearDraft()
+    bags(items)
+end
+local function draft(...)                -- attaches these slots, as the client does
+    WoW.draft.items = {}
+    for i, slot in ipairs({ ... }) do
+        local it = WoW.bags[0].items[slot]
+        it.locked = true
+        WoW.draft.items[i] = { id = it.id, count = it.count, b = 0, s = slot }
+    end
+end
+local function unlock() for _, it in pairs(WoW.bags[0].items) do it.locked = nil end end
+local function five(n) local t = {}; for i = 1, n do t[i] = { id = ORE, count = 5 } end; return t end
+
+fresh({ [1] = { id = ORE, count = 5, locked = true }, [2] = { id = HERB, count = 4 } })
+draft(); SendMail("Brom Smith", "text only", ""); WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots(), "", "a letter without items: a stack locked for another reason isn't leaving")
+draft(2); SendMail("Brom Smith", "", ""); WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots(), "2", "only the stack attached is")
+fresh(five(2))
+WoW.bags[0].items[2].locked = true
+draft(1); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots(), "1? 2?", "two alike locked, one attached: both, for a while")
+eq(summary(), "", "  neither is offered")
+WoW.advance(9)
+eq(summary(), "", "  nor 9 s later")
+WoW.advance(1.2)
+eq(summary(), "Brom Smith:5", "  then they count again")
+eq(names(), "Brom Smith", "  and the drawer shows it by itself")
+
+-- Two sends before the first answer.
+fresh(five(4))
+draft(1); SendMail("Brom Smith", "", "")
+draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}
+WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots(), "1? 2?", "two sends, one answer: either may be leaving")
+check(UI.State() == "off", "  the rows wait for the other answer")
+WoW.fire("MAIL_SEND_SUCCESS")
+eq(T.pendingSend(), nil, "  both answered: they're back")
+eq(summary(), "Brom Smith:5", "  4 stacks less 2, keep 5: one")
+fresh(five(4))
+draft(1); SendMail("Brom Smith", "", "")
+draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}
+WoW.fire("MAIL_FAILED")
+check(T.pendingSend() ~= nil, "one failed, we can't tell which: the rows wait")
+WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots(), "1? 2?", "  the other left: either of them")
+eq(T.pendingSend(), nil, "  nothing waits")
+fresh(five(3))
+draft(1); SendMail("Brom Smith", "", ""); WoW.fire("MAIL_FAILED")
+eq(T.pendingSend(), nil, "a failure alone ends the wait")
+unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots(), "1?", "  it was another action's, the send left after all: still noticed")
+fresh(five(3))
+draft(1); SendMail("Brom Smith", "", ""); WoW.fire("MAIL_FAILED")
+draft(1); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots() .. tostring(T.pendingSend()), "1nil", "a retry after a failure: its own stack, nothing left waiting")
+fresh(five(3))
+draft(1); SendMail("Brom Smith", "", ""); WoW.fire("MAIL_FAILED"); unlock()
+draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots() .. tostring(T.pendingSend()), "1? 2nil", "  another stack instead: that one surely, the first maybe")
+-- No answer at all, then another send: only the new one is waited for.
+for what, over in pairs({ ["60 s"] = function() WoW.advance(61) end, ["a close"] = function()
+    WoW.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17); WoW.fire("MAIL_SHOW")
+end }) do
+    fresh(five(3))
+    draft(1); SendMail("Brom Smith", "", ""); unlock()
+    over()
+    draft(2); SendMail("Brom Smith", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+    eq(slots() .. tostring(T.pendingSend()), "1? 2nil", "no answer, then " .. what .. " and another send: nothing left waiting")
+end
+fresh(five(3))
+WoW.confirmNext = true
+draft(1); SendMail("Some Stranger", "", ""); unlock(); WoW.draft.items = {}; WoW.fire("MAIL_SEND_SUCCESS")
+eq(slots() .. tostring(T.pendingSend()), "1nil", "a stranger's dialog and its send: one attempt")
+fresh({})
 Bank.SetKeep(oreRule, 0)
 
 -- The two panels share a place.

@@ -816,11 +816,10 @@ end
 local function sendStarted()
     sendToken = sendToken + 1
     local token = sendToken
-    Bank.Sending()
     pendingSend = { token = token }
     forget()
     C_Timer.After(PENDING_SEND_S, function()
-        if pendingSend and pendingSend.token == token then pendingSend = nil; refresh() end
+        if pendingSend and pendingSend.token == token then pendingSend = nil; Bank.SendFailed(true); refresh() end
     end)
 end
 
@@ -834,14 +833,22 @@ events:SetScript("OnEvent", safely("bank events", function(_, event, a1)
     elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
         if a1 == (Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo or 17) then
             prepared, pendingSend, lockedSend = nil, nil, false
+            Bank.SendFailed(true)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         forget()
     elseif event == "SECURE_TRANSFER_CONFIRM_SEND_MAIL" then
-        sendStarted()
+        sendStarted()   -- the SendMail's own hook records its stacks, once
     elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_FAILED" or event == "SECURE_TRANSFER_CANCEL" then
-        pendingSend = nil
-        if event == "MAIL_SEND_SUCCESS" then Bank.Sent(); forget() end
+        if event == "MAIL_SEND_SUCCESS" then
+            Bank.Sent()
+            forget()
+            C_Timer.After(Bank.MAYBE_S + 0.1, refresh)
+        else
+            Bank.SendFailed()
+        end
+        -- Several sends at once: the rows wait for every answer.
+        if Bank.SendsWaiting() == 0 then pendingSend = nil end
     elseif event == "MAIL_LOCK_SEND_ITEMS" then
         lockedSend = true
     elseif event == "MAIL_UNLOCK_SEND_ITEMS" then
@@ -865,7 +872,12 @@ function BankUI.Start()
         "MAIL_SEND_INFO_UPDATE", "CURSOR_CHANGED", "ITEM_DATA_LOAD_RESULT" })
     Bank.OnChange(function() refresh(); BankUI.RefreshPage() end)
     Ops.Watch(refresh)
-    if rawget(_G, "SendMail") then hooksecurefunc("SendMail", safely("bank send", sendStarted)) end
+    if rawget(_G, "SendMail") then
+        hooksecurefunc("SendMail", safely("bank send", function()
+            sendStarted()
+            Bank.Sending()
+        end))
+    end
     if not (frame and mail) or button then return end
     -- On the title bar, left of the address book's (Address.lua).
     button = CreateFrame("Button", nil, frame)

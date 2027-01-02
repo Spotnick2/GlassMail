@@ -202,7 +202,8 @@ TOC load order: `Libs\LibGlass-1.0\LibGlass-1.0.xml` → `Libs\LibMailbox-1.0\Li
   every unit counts toward keep (bound, locked, refused too), only movable stacks go, whole and
   smallest first while they fit, then one split of the rest into an empty general slot; 12
   attachments a mail. Stacks just sent are left out
-  while the bags still show them (`Bank.Sending` at the `SendMail`, `Bank.Sent` at its success).
+  while the bags still show them (`Bank.Sending` at the `SendMail`, `Bank.Sent` at its
+  success; for 10 s only when which stack or which send it was can't be told).
 - **`Core\Memory.lua`**: X1's snapshots. A visit runs from `MAIL_SHOW` to the close; each inbox
   update in it scans a frame later, for that visit only; a scan replaces the character's snapshot
   only when it read every loaded mail whole (else the old one stays). That the first update carries

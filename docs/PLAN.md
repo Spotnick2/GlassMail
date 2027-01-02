@@ -1698,8 +1698,10 @@ For each item with a rule (an item rule beats its category, as today):
 - no bank and no character: it stays. So a new category with no bank offers nothing until a
   character is picked, and Add a category is the "suggested rules" of the issue: no second list.
 
-Two rules naming the same character (same GUID, or same name key when one has no GUID) are one
-destination, with the bank too when it is that character.
+Two rules naming the same character (same name and GUID, as resolved) are one destination, with the
+bank too when it is that character. A rule held back never shares a mail with one that isn't, and a
+row pressed or a batch prepared is dropped when the name's GUID changes. A name the list gives to two
+GUIDs (a deleted character's record lasts until it expires) is held back for both (Codex on #102).
 
 `Bank.Plans()`: from one `Bank.Scan`, a list of `{ dest = { key, name, guid, class }, attach,
 splits, units, left, kinds }`, sorted by name; `kinds` is the units per rule, for the label. One that
@@ -1732,10 +1734,12 @@ is prepared at a time, and the next click plans again. (It replaces `Bank.Plan` 
 - **Sent stacks don't count.** `MAIL_SEND_SUCCESS` comes about 0.26 s before the bags lose the sent
   stacks (session 7), which are no longer locked then: a fresh plan would count them as the keep and
   offer the units that should stay. So at the `SendMail` post-hook (the draft is still filled) we
-  remember each locked stack (bag, slot, item, count), and at the success they become *departing*:
+  remember each locked stack that matches an attachment (bag, slot, item, count), and at the success
+  they become *departing* (when which stack or which send it was can't be told, for 10 s only; with
+  several sends waiting, the rows wait for every answer):
   while its slot still shows that item and count, a departing stack is left out of the movable
   stacks, of the totals, and of the check after Prepare. Its entry goes when the slot shows anything
-  else (looked at on each bag update, the drawer open or not). No timeout, and a close of the
+  else (looked at on each bag update, the drawer open or not). No timeout when it is sure, and a close of the
   mailbox keeps it; at worst an identical stack put in that slot unseen waits for a `/reload`. The
   released bank button has this hole today; step 1 fixes it for both.
 - It stays open after a fill and a send, and recounts on `MAIL_SEND_SUCCESS`. It closes with the

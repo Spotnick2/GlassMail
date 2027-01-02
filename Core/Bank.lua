@@ -33,13 +33,16 @@ Bank.WHY_SELF = "This character is the bank."
 Bank.WHY_REACH = "The bank can't receive mail from this character (another faction or ruleset)."
 Bank.WHY_NO_MAIL = "can't receive mail from this character (another faction or ruleset)."
 Bank.WHY_TAKEN = "is another character's name now: choose again on the Bank page (/gmail bank)."
+Bank.WHY_TWICE = "is recorded for two characters, so Glass Mail can't tell which one it is now."
 Bank.WHY_HOMELESS = "Some items have no character and no bank: choose one on the Bank page (/gmail bank)."
 
 local data          -- the checked GlassMailDB.bank
 local watchers = {}
 local refused = {}  -- itemID -> true: a drop the client refused this session
-local sending = {}  -- the stacks locked at the last SendMail: { bag, slot, itemID, count }
-local departing = {}   -- the same once the send succeeded, until their slots change
+local attempts = {} -- each SendMail since the last settled one: { at, stacks = { { bag, slot, itemID, count,
+                    -- maybe } }, over = true once it waits for no answer }
+local answered = 0  -- answers received while several waited
+local departing = {}   -- "bag:slot" -> a sent stack { .., untilT? }, until its slot changes
 
 local function maxAttach() return rawget(_G, "ATTACHMENTS_MAX_SEND") or 12 end
 Bank.MaxAttach = maxAttach
@@ -169,11 +172,15 @@ end
 
 -- The characters, read once for a whole pass (#82: a read is costly).
 local function people()
-    local who = { me = Registry.Current(), list = Registry.Characters(), byGuid = {}, byName = {} }
+    local who = { me = Registry.Current(), list = Registry.Characters(), byGuid = {}, byName = {}, twice = {} }
     for _, c in ipairs(who.list) do
         who.byGuid[c.guid] = c
         local key = Names.Key(c.name)
-        if key then who.byName[key] = c end
+        if key then
+            local other = who.byName[key]
+            if other and other.guid ~= c.guid then who.twice[key] = true end
+            who.byName[key] = c
+        end
     end
     return who
 end
@@ -181,16 +188,20 @@ Bank.People = people
 
 -- A saved { name, guid? } as it is now: its GUID looked up in
 -- Registry.Characters() (AltStable's list included), or the name when it has
--- none, else the saved name. { name, guid, char?, taken? }; taken: the list
--- gives that name to another GUID.
+-- none, else the saved name. { name, guid, char?, taken? }; taken: why the
+-- name may be someone else's: the list gives it to another GUID, or to two (a
+-- deleted character's record stays until it expires, and its name can be used
+-- again).
 function Bank.Resolve(b, who)
     if not b then return nil end
     who = who or people()
     local named = who.byName[Names.Key(b.name) or ""]
     local c
     if b.guid then c = who.byGuid[b.guid] else c = named end
-    if c then return { name = c.name, guid = c.guid, char = c } end
-    return { name = b.name, guid = b.guid, taken = named ~= nil or nil }
+    if c then
+        return { name = c.name, guid = c.guid, char = c, taken = who.twice[Names.Key(c.name) or ""] and Bank.WHY_TWICE }
+    end
+    return { name = b.name, guid = b.guid, taken = named and Bank.WHY_TAKEN or nil }
 end
 
 local function isMe(r, me)
@@ -205,14 +216,16 @@ function Bank.For(who)
     local r = Bank.Resolve(Bank.Get(group), who)
     if not r then return nil, Bank.WHY_NONE end
     if isMe(r, who.me) then return nil, Bank.WHY_SELF end
-    if r.taken then return nil, r.name .. " " .. Bank.WHY_TAKEN end
+    if r.taken then return nil, r.name .. " " .. r.taken end
     if r.char and not Registry.Reachable(r.char, who.me) then return nil, Bank.WHY_REACH end
     return r
 end
 
 -- Where a rule's items go from the current character: its own character, else
--- the bank. { key, name, guid, class, me? } (key: the mail address, so two
--- rules naming one character make one mail; me: this character, they stay),
+-- the bank. { key, name, guid, class, me? } (key: the mail address and the
+-- GUID, so two rules naming one character make one mail, a rule held back never
+-- shares a mail with one that isn't, and a row or batch kept by its key is
+-- dropped once the name is another character's; me: this character, they stay),
 -- and why it can't receive them; or nil and why there is none. A rule that
 -- names a character never falls back to the bank.
 local function destination(rule, who)
@@ -220,10 +233,10 @@ local function destination(rule, who)
     if not group then return nil, Bank.WHY_GROUP end
     local r = Bank.Resolve(rule.to and rule.to[group] or Bank.Get(group), who)
     if not r then return nil, Bank.WHY_HOMELESS end
-    local dest = { key = Names.Key(r.name) or r.name, name = r.name, guid = r.guid, class = r.char and r.char.class,
+    local dest = { key = (Names.Key(r.name) or r.name) .. "|" .. (r.guid or ""), name = r.name, guid = r.guid, class = r.char and r.char.class,
         me = isMe(r, who.me) or nil }
     if dest.me then return dest end
-    if r.taken then return dest, r.name .. " " .. Bank.WHY_TAKEN end
+    if r.taken then return dest, r.name .. " " .. r.taken end
     if r.char and not Registry.Reachable(r.char, who.me) then return dest, r.name .. " " .. Bank.WHY_NO_MAIL end
     return dest
 end
@@ -314,30 +327,104 @@ function Bank.Refuse(itemID) if itemID then refused[itemID] = true; changed() en
 -- the sent stacks, unlocked by then (session 7). Counted as what is kept, they
 -- would let the units that should stay go too. So the stacks locked at the
 -- SendMail (the draft is still filled then) are left out from its success on,
--- while their slots still show the same item and count. No time limit, and a
--- mailbox close keeps them.
+-- while their slots still show the same item and count. No time limit when
+-- it's sure, and a mailbox close keeps them.
+--
+-- Blizzard can enable Send again before the first answer, and no answer says
+-- whose it is. So each SendMail is an attempt, and a stack whose own send
+-- can't be told apart is left out for a few seconds only (MAYBE_S, far past
+-- the lag): long enough to protect the keep, and nothing unsent stays hidden.
+Bank.MAYBE_S = 10
+
+local function attached()
+    local need = {}
+    for i = 1, maxAttach() do
+        local _, id, _, n = GetSendMailItem(i)
+        if API.IsSecret(id) or API.IsSecret(n) then return nil end
+        if id ~= nil then
+            local key = id .. "x" .. (n or 1)
+            need[key] = (need[key] or 0) + 1
+        end
+    end
+    return need
+end
+
+-- At the SendMail: the locked stacks that match the draft's attachments, by
+-- item and count (something else may be locked too). More of them than
+-- attached, or a draft that can't be read: each is only `maybe` the one.
 function Bank.Sending()
-    sending = {}
+    local need, found, now = attached(), {}, GetTime()
+    local stacks = {}
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if type(info) == "table" and plain(info.isLocked) == true then
-                sending[#sending + 1] = { bag = bag, slot = slot, itemID = plain(info.itemID), count = plain(info.stackCount) }
+                local id, n = plain(info.itemID), plain(info.stackCount)
+                local key = tostring(id) .. "x" .. tostring(n)
+                if not need or need[key] then
+                    found[key] = (found[key] or 0) + 1
+                    stacks[#stacks + 1] = { bag = bag, slot = slot, itemID = id, count = n, key = key }
+                end
             end
         end
     end
+    for _, s in ipairs(stacks) do s.maybe = not need or found[s.key] > need[s.key] end
+    for i = #attempts, 1, -1 do
+        if attempts[i].over and now - attempts[i].at > 120 then table.remove(attempts, i) end
+    end
+    attempts[#attempts + 1] = { at = now, stacks = stacks }
 end
 
+-- How many sends still wait for their answer.
+function Bank.SendsWaiting()
+    local n = -answered
+    for _, a in ipairs(attempts) do if not a.over then n = n + 1 end end
+    return math.max(0, n)
+end
+
+local function settle()
+    if Bank.SendsWaiting() == 0 then attempts, answered = {}, 0 end
+end
+
+-- A send succeeded. One waiting: it's that one, and its stacks are leaving.
+-- Else any of them may be: every attempt's stacks, for a few seconds.
 function Bank.Sent()
-    for _, s in ipairs(sending) do departing[s.bag .. ":" .. s.slot] = s end
-    sending = {}
+    local only = Bank.SendsWaiting() == 1 and answered == 0
+    local untilT = GetTime() + Bank.MAYBE_S
+    for _, a in ipairs(attempts) do
+        for _, s in ipairs(a.stacks) do
+            local key = s.bag .. ":" .. s.slot
+            local sure = only and not a.over and not s.maybe
+            if sure or not departing[key] or departing[key].untilT then
+                departing[key] = { bag = s.bag, slot = s.slot, itemID = s.itemID, count = s.count,
+                    untilT = not sure and untilT or nil }
+            end
+        end
+    end
+    answered = answered + 1
+    settle()
+end
+
+-- A failure or a cancelled dialog, which may not be the send's own: the attempt
+-- waits no more, but a success may still prove it left. all: the mailbox
+-- closed, or the wait ran out.
+function Bank.SendFailed(all)
+    if not all and Bank.SendsWaiting() > 1 then
+        answered = answered + 1
+        return
+    end
+    for _, a in ipairs(attempts) do a.over = true end
+    answered = 0
 end
 
 local function leaving(bag, slot, info)
     local key = bag .. ":" .. slot
     local s = departing[key]
     if not s then return false end
-    if type(info) == "table" and plain(info.itemID) == s.itemID and plain(info.stackCount) == s.count then return true end
+    if type(info) == "table" and plain(info.itemID) == s.itemID and plain(info.stackCount) == s.count
+        and not (s.untilT and GetTime() >= s.untilT) then
+        return true
+    end
     departing[key] = nil
     return false
 end
@@ -495,7 +582,7 @@ function Bank.Plans()
             end
         end
     end
-    table.sort(plans, function(a, b) return a.dest.name < b.dest.name end)
+    table.sort(plans, function(a, b) return a.dest.key < b.dest.key end)
     return plans, homeless
 end
 
