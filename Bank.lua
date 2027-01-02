@@ -36,7 +36,7 @@ end
 
 local button, panel, ui   -- the title bar's button, and the drawer
 local visit = 0           -- bumped at each mailbox open
-local pendingSend         -- { token } between a send and its answer
+local pendingSend         -- { token, n } while n sends wait for their answers
 local sendToken = 0
 local prepared            -- { token, state = "preparing" | "ready", splits, batch, dest }
 local prepToken = 0
@@ -221,6 +221,18 @@ end
 -- The drawer
 --------------------------------------------------------------------------------
 
+-- A prepared batch whose items go to someone else now is dropped, not kept for
+-- the day they come back.
+local function dropMoved()
+    if not prepared then return end
+    local ids = {}
+    for i, b in ipairs(prepared.batch) do ids[i] = b.itemID end
+    local goes = Bank.Destinations(ids)
+    for _, id in ipairs(ids) do
+        if goes[id] ~= prepared.dest.key then prepared = nil; return end
+    end
+end
+
 local DRAWER_ROWS, DRAWER_ROW_H, DRAWER_W = 8, 38, 260
 local rows, first = {}, 0
 
@@ -241,6 +253,7 @@ end
 local seenBoxes = {}
 local function refresh()
     if not (panel and panel:IsVisible()) then return end
+    dropMoved()
     seenBoxes[1], seenBoxes[2], seenBoxes[3], seenBoxes[4] = draftBoxes()
     local off, homeless
     rows, off, homeless = BankUI.Rows()
@@ -323,26 +336,25 @@ local function verify(list)
 end
 
 -- After Prepare: every remembered stack still there, and each item's units
--- outside the batch still meet its keep (Codex's round 5), and its rule still
--- sends it to that character.
-local function stillPrepared(batch, dest)
+-- outside the batch still meet its keep (Codex's round 5).
+local function stillPrepared(batch)
     local ids, sent = {}, {}
     for _, s in ipairs(batch) do
         if not holds(s) then return false end
         if not sent[s.itemID] then ids[#ids + 1] = s.itemID end
         sent[s.itemID] = (sent[s.itemID] or 0) + s.count
     end
-    local totals, goes = Bank.Totals(ids), Bank.Destinations(ids)
+    local totals = Bank.Totals(ids)
     for _, id in ipairs(ids) do
         local rule = Bank.Rule(id)
-        if not (rule and goes[id] == dest.key and totals[id] and totals[id] - sent[id] >= rule.keep) then return false end
+        if not (rule and totals[id] and totals[id] - sent[id] >= rule.keep) then return false end
     end
     return true
 end
 
 local function fill(dest, list, fromPrepare)
     if fromPrepare then
-        local ok = stillPrepared(list, dest)
+        local ok = stillPrepared(list)
         prepared = nil
         if not ok then return say("Your bags changed since Prepare: click again to plan anew.") end
     end
@@ -816,10 +828,10 @@ end
 local function sendStarted()
     sendToken = sendToken + 1
     local token = sendToken
-    pendingSend = { token = token }
+    pendingSend = { token = token, n = pendingSend and pendingSend.n or 0 }
     forget()
     C_Timer.After(PENDING_SEND_S, function()
-        if pendingSend and pendingSend.token == token then pendingSend = nil; Bank.SendFailed(true); refresh() end
+        if pendingSend and pendingSend.token == token then pendingSend = nil; refresh() end
     end)
 end
 
@@ -833,22 +845,22 @@ events:SetScript("OnEvent", safely("bank events", function(_, event, a1)
     elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
         if a1 == (Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.MailInfo or 17) then
             prepared, pendingSend, lockedSend = nil, nil, false
-            Bank.SendFailed(true)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         forget()
     elseif event == "SECURE_TRANSFER_CONFIRM_SEND_MAIL" then
-        sendStarted()   -- the SendMail's own hook records its stacks, once
+        sendStarted()   -- the SendMail's own hook counts it, once
+    elseif event == "MAIL_FAILED" and a1 ~= nil then
+        -- a take's failure: a send's has no itemID (session 6)
     elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_FAILED" or event == "SECURE_TRANSFER_CANCEL" then
         if event == "MAIL_SEND_SUCCESS" then
             Bank.Sent()
             forget()
             C_Timer.After(Bank.MAYBE_S + 0.1, refresh)
-        else
-            Bank.SendFailed()
         end
         -- Several sends at once: the rows wait for every answer.
-        if Bank.SendsWaiting() == 0 then pendingSend = nil end
+        if pendingSend then pendingSend.n = pendingSend.n - 1 end
+        if pendingSend and pendingSend.n <= 0 then pendingSend = nil end
     elseif event == "MAIL_LOCK_SEND_ITEMS" then
         lockedSend = true
     elseif event == "MAIL_UNLOCK_SEND_ITEMS" then
@@ -875,6 +887,7 @@ function BankUI.Start()
     if rawget(_G, "SendMail") then
         hooksecurefunc("SendMail", safely("bank send", function()
             sendStarted()
+            pendingSend.n = pendingSend.n + 1
             Bank.Sending()
         end))
     end

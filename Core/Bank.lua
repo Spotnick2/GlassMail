@@ -39,9 +39,7 @@ Bank.WHY_HOMELESS = "Some items have no character and no bank: choose one on the
 local data          -- the checked GlassMailDB.bank
 local watchers = {}
 local refused = {}  -- itemID -> true: a drop the client refused this session
-local attempts = {} -- each SendMail since the last settled one: { at, stacks = { { bag, slot, itemID, count,
-                    -- maybe } }, over = true once it waits for no answer }
-local answered = 0  -- answers received while several waited
+local attempts = {} -- the SendMails a success may be for: { at, stacks = { { bag, slot, itemID, count, maybe } } }
 local departing = {}   -- "bag:slot" -> a sent stack { .., untilT? }, until its slot changes
 
 local function maxAttach() return rawget(_G, "ATTACHMENTS_MAX_SEND") or 12 end
@@ -331,10 +329,12 @@ function Bank.Refuse(itemID) if itemID then refused[itemID] = true; changed() en
 -- it's sure, and a mailbox close keeps them.
 --
 -- Blizzard can enable Send again before the first answer, and no answer says
--- whose it is. So each SendMail is an attempt, and a stack whose own send
+-- whose it is; one took 99 s, and a refused name answers nothing (session 6).
+-- So each SendMail is an attempt, remembered for ATTEMPT_S whatever happens, and a stack whose own send
 -- can't be told apart is left out for a few seconds only (MAYBE_S, far past
 -- the lag): long enough to protect the keep, and nothing unsent stays hidden.
 Bank.MAYBE_S = 10
+Bank.ATTEMPT_S = 300
 
 local function attached()
     local need = {}
@@ -370,51 +370,29 @@ function Bank.Sending()
     end
     for _, s in ipairs(stacks) do s.maybe = not need or found[s.key] > need[s.key] end
     for i = #attempts, 1, -1 do
-        if attempts[i].over and now - attempts[i].at > 120 then table.remove(attempts, i) end
+        if now - attempts[i].at > Bank.ATTEMPT_S then table.remove(attempts, i) end
     end
     attempts[#attempts + 1] = { at = now, stacks = stacks }
 end
 
--- How many sends still wait for their answer.
-function Bank.SendsWaiting()
-    local n = -answered
-    for _, a in ipairs(attempts) do if not a.over then n = n + 1 end end
-    return math.max(0, n)
-end
-
-local function settle()
-    if Bank.SendsWaiting() == 0 then attempts, answered = {}, 0 end
-end
-
--- A send succeeded. One waiting: it's that one, and its stacks are leaving.
--- Else any of them may be: every attempt's stacks, for a few seconds.
+-- A send succeeded. Only one attempt remembered: it's that one, and its stacks
+-- are leaving. Else it may be any of them, a failed or an old one too: every
+-- attempt's stacks, for a few seconds, and all stay remembered, since the
+-- others may still succeed.
 function Bank.Sent()
-    local only = Bank.SendsWaiting() == 1 and answered == 0
+    local only = #attempts == 1
     local untilT = GetTime() + Bank.MAYBE_S
     for _, a in ipairs(attempts) do
         for _, s in ipairs(a.stacks) do
             local key = s.bag .. ":" .. s.slot
-            local sure = only and not a.over and not s.maybe
+            local sure = only and not s.maybe
             if sure or not departing[key] or departing[key].untilT then
                 departing[key] = { bag = s.bag, slot = s.slot, itemID = s.itemID, count = s.count,
                     untilT = not sure and untilT or nil }
             end
         end
     end
-    answered = answered + 1
-    settle()
-end
-
--- A failure or a cancelled dialog, which may not be the send's own: the attempt
--- waits no more, but a success may still prove it left. all: the mailbox
--- closed, or the wait ran out.
-function Bank.SendFailed(all)
-    if not all and Bank.SendsWaiting() > 1 then
-        answered = answered + 1
-        return
-    end
-    for _, a in ipairs(attempts) do a.over = true end
-    answered = 0
+    if only then attempts = {} end
 end
 
 local function leaving(bag, slot, info)
@@ -582,7 +560,10 @@ function Bank.Plans()
             end
         end
     end
-    table.sort(plans, function(a, b) return a.dest.key < b.dest.key end)
+    table.sort(plans, function(a, b)
+        if a.dest.name ~= b.dest.name then return a.dest.name < b.dest.name end
+        return a.dest.key < b.dest.key
+    end)
     return plans, homeless
 end
 
